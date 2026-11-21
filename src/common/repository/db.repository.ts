@@ -176,6 +176,14 @@ export abstract class DatabaseRepository<TRawDocType> {
     }
 
 
+
+    //INSERT MANY
+    async insertMany(data:{data:AnyKeys<TRawDocType>[]}){
+        return await this.model.insertMany(data)
+    } 
+
+
+
     //UPDATE ONE
     async updateOne(
     {

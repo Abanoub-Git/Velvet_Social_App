@@ -3,7 +3,7 @@ import { IUser } from "../../common/interface";
 import { ConfirmEmailDto, LoginDto, ResendConfirmEmailDto, ResetPasswordDto, SignupDto } from "./dto/authentication.dto";
 import { BadRequestException, ConflictException, NotfoundException, TooManyRequestException } from "../../common/exception";
 import { UserRepository } from "../../common/repository";
-import {cacheService, CacheService } from "../../common/service";
+import {cacheService, CacheService, notificationService, NotificationService } from "../../common/service";
 import { EmailSubjectEnum, ProviderEnum, TwoStepVerificationEnum } from "../../common/enum";
 import { emailEvent, userEmailKey, userEmailTrailsKey } from "../../common/utils/email";
 import { createOtp } from "../../common/utils";
@@ -17,12 +17,14 @@ export class AuthenticationService {
     private userRepository : UserRepository
     private cacheService : CacheService
     private tokenService : TokenService
+    private notificationService : NotificationService
     private client : OAuth2Client
     constructor() {
         this.cacheService = cacheService
         this.userRepository = new UserRepository()
         this.tokenService = tokenService
         this.client = new OAuth2Client();
+        this.notificationService = notificationService
     }
 
 
@@ -146,7 +148,7 @@ export class AuthenticationService {
     }
 
 
-    async login({ email, password }: LoginDto, issuer: string):Promise<ILoginResponse> {
+    async login({ email, password, FCM }: LoginDto, issuer: string):Promise<ILoginResponse> {
         const account = await this.userRepository.findOne({
             filter: {email, provider: ProviderEnum.SYSTEM, confirmEmail: { $exists: true }}
         });
@@ -157,6 +159,20 @@ export class AuthenticationService {
         if (!match) {
             throw new NotfoundException("Invalid email or password");
         }
+
+        
+        await this.notificationService.sendNotifications({
+            tokens:await this.notificationService.getFCMs({userId: account._id }),
+            notification:{
+                title:"login session",
+                body:"new device login !"
+            }
+        })
+        if(FCM){
+            await this.notificationService.addFCM({userId: account._id , FCM})
+        }
+
+
         if (account.twoStepVerification === TwoStepVerificationEnum.ENABLED) {
             await this.sendEmailOtp({
                 email: account.email,
@@ -247,6 +263,8 @@ export class AuthenticationService {
         await this.cacheService.del({
             key: [...result[0], ...result[1]]
         });
+
+        await this.notificationService.removeFCMUser({ userId: account._id });
 
         return;
     }

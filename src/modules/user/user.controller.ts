@@ -2,10 +2,11 @@ import { NextFunction, Request, Response, Router } from "express";
 import { authentication, responseFormatter, uploadMiddleware, validation } from "../../middleware";
 import { userService } from "./user.service";
 import { getIssuer } from "../../common/utils";
-import { StorageApproachEnum, TokenTypeEnum } from "../../common/enum";
+import { TokenTypeEnum } from "../../common/enum";
 import { fileValidation, localFileUpload } from "../../common/utils/multer";
 import * as validators from './user.validation';
-import { IResponse } from "../../common/interface";
+import { IResponse, IUser } from "../../common/interface";
+import { IFile } from "../../common/types/multer.types.js";
 
 
 const router = Router({ caseSensitive: true, strict: true });
@@ -17,30 +18,63 @@ router.get("/", authentication(), responseFormatter(
 ));
 
 
+//UPLOAD WITH PRE-SIGNED & LAMBDA
+// router.patch("/profile-image",authentication(),
+//     responseFormatter(
+//         async (req: Request, res: Response, next: NextFunction): Promise<IResponse<string>> => {
+//             const url = await userService.profileImage(req.body, req.user);
+//             return { data: url };
+//         }
+//     )
+// );
 
-router.patch("/profile-image", authentication(),
-uploadMiddleware({multerMiddleware:localFileUpload({storageApproach:StorageApproachEnum.DISK}).single("attachment"),validation:fileValidation.image,customPath:"User"}) ,
-responseFormatter(
-    async (req: Request, res: Response, next: NextFunction) => {
-        return { data: req.file };
-    }
-));
+
+// UPLOAD NORMAL AWS 
+router.patch("/profile-image",authentication(),
+    uploadMiddleware({
+        multerMiddleware: localFileUpload({}).single("attachment"),
+        validation: fileValidation.image,
+        customPath: "User"
+    }),
+    responseFormatter(
+        async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IUser>> => {
+            const account = await userService.profileImage(req.file as IFile, req.user);
+            return { data: account };
+        }
+    )
+);
 
 
 
-router.post("/rotate-token", authentication(TokenTypeEnum.REFRESH),
+router.patch("/profile-cover-image",authentication(),
+    uploadMiddleware({
+        multerMiddleware: localFileUpload({}).array("attachments", 3),
+        validation: fileValidation.image,
+        customPath: "User"
+    }),
+    responseFormatter(
+        async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IUser>> => {
+            const account = await userService.profileCoverImages( req.files as IFile[], req.user);
+            return { data: account };
+        }
+    )
+);
+
+
+
+router.post("/rotate-token", authentication(TokenTypeEnum.REFRESH), validation(validators.rotateToken),
     responseFormatter(
         async (req: Request, res: Response, next: NextFunction) => {
-            const data = await userService.rotateToken(req.payload,req.user,getIssuer(req));
+            const data = await userService.rotateToken(req.payload, req.user, getIssuer(req), req.body);
             return data;
         }
     )
 );
 
-router.post("/logout", authentication(),
+router.post("/logout", authentication(), validation(validators.logout),
     responseFormatter(
         async (req: Request, res: Response, next: NextFunction) => {
-            const data = await userService.logout(req.payload,req.user,req.body);
+            const data = await userService.logout(req.payload, req.user, req.body);
             return data;
         }
     )

@@ -52,7 +52,7 @@ const userSchema = new mongoose.Schema<IUser>({
         default: RoleEnum.USER,
         enum:RoleEnum
     },
-     profileVisibility: {
+    profileVisibility: {
         type: Number,
         enum: ProfileVisibilityEnum,
         default: ProfileVisibilityEnum.PUBLIC
@@ -82,6 +82,8 @@ userSchema.virtual("username").set(function (value) {
 }).get(function () {
     return `${this.firstName} ${this.lastName}`;
 });
+
+
 
 export const UserModel = mongoose.models.User || mongoose.model<IUser>("User", userSchema);
 export type HUser = HydratedDocument<IUser>

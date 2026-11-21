@@ -5,7 +5,7 @@ import { LanguageEnum } from "../../common/enum";
 export const createPost = (lang: LanguageEnum) => {
     return z.object({
         body: z.strictObject({
-            content: z.string().trim().min(1),
+            content: z.string().trim().min(1).optional(),
         }),
     });
 };
@@ -25,6 +25,7 @@ export const updatePost = (lang: LanguageEnum) => {
         }),
         body: z.strictObject({
             content: z.string().trim().min(1).optional(),
+            removeAttachments: z.union([z.string(), z.array(z.string())]).optional(),
         }),
     });
 };
@@ -36,4 +37,3 @@ export const deletePost = (lang: LanguageEnum) => {
         }),
     });
 };
-

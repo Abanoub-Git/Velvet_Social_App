@@ -2,9 +2,9 @@ import mongoose from "mongoose";
 
 export interface IPost {
     _id?: mongoose.Types.ObjectId;
-    content: string;
-    attachments?: string[];
+    content?: string | undefined;
+    attachments?: string[] | undefined;
     userId: mongoose.Types.ObjectId;
-    createdAt?: Date;
-    updatedAt?: Date;
+    createdAt?: Date | undefined;
+    updatedAt?: Date | undefined;
 }

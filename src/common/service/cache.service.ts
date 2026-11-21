@@ -75,6 +75,23 @@ export class CacheService {
     };
 
 
+
+    async sAdd({ key, value }: { key: string, value: string }) {
+        return await this.client.sAdd(key, value);
+    }
+
+    async sRem({ key, value }: { key: string, value: string }) {
+        return await this.client.sRem(key, value);
+    }
+
+    async sMembers({ key }: { key: string }) {
+        return await this.client.sMembers(key);
+    }
+
+    async sCard({ key }: { key: string }) {
+        return await this.client.sCard(key);
+    }
+
 }
 
 export const  cacheService = new CacheService() //3shan admn en m7dsh yft7 aktr mn connection fa est8let alsingle tone w a5dt mno instance 

@@ -4,7 +4,7 @@ import { IPost } from "../../common/interface";
 const postSchema = new mongoose.Schema<IPost>({
     content: {
         type: String,
-        required: true,
+        required: false,
         trim: true,
     },
     attachments: [String],

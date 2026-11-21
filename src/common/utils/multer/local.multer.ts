@@ -10,6 +10,16 @@ import { tmpdir } from 'os'
 
 export const fileValidation = {
     image: ["image/jpeg", "image/png", "image/gif"],
+    video: ["video/mp4", "video/mpeg", "video/webm", "video/quicktime"],
+    media: [
+        "image/jpeg",
+        "image/png",
+        "image/gif",
+        "video/mp4",
+        "video/mpeg",
+        "video/webm",
+        "video/quicktime"
+    ],
     files: ["application/pdf", "application/json"]
 }
 
@@ -39,13 +49,13 @@ export const processFile = async ({customPath = "general", file, validation}:{cu
         await unlink(file.path)
         throw new BadRequestException("Invalid file formats")
     } else {
-        await mkdir(resolve(`./assets/${customPath}`), {recursive:true}) //law msh mwgod e3mlo creation 8er kda kml
-        const uniqueFilePath = `assets/${customPath}/${randomUUID()}.${result.ext}`
-        await writeFile(resolve(`./${uniqueFilePath}`), file.buffer);
+        // await mkdir(resolve(`./assets/${customPath}`), {recursive:true}) //law msh mwgod e3mlo creation 8er kda kml
+        // const uniqueFilePath = `assets/${customPath}/${randomUUID()}.${result.ext}`
+        // await writeFile(resolve(`./${uniqueFilePath}`), file.buffer);
         if(file.path){
             await unlink(file.path)
         }
-        file.path = uniqueFilePath
+        // file.path = uniqueFilePath
         return file
     }
 }
@@ -57,11 +67,27 @@ export const processFiles = async ({customPath="general", files, validation}:{cu
     const validatedFiles = []
     // hy3ml validate 3al7aga ali d5lalo alawl
     for (const file of files) {
+        if (file.path && !file.buffer) {
+            file.buffer = await readFile(file.path);
+        }
         const result = await fileTypeFromBuffer(file.buffer)
         if (!result || !validation.includes(result.mime)) {
+            if (file.path) {
+                await unlink(file.path);
+            }
             throw new BadRequestException("Invalid file formats")
         }
         validatedFiles.push({file, result})
+    }
+
+    // Do not save to local assets if customPath is "posts" or "User"
+    if (customPath === "posts" || customPath === "User") {
+        for (const { file } of validatedFiles) {
+            if (file.path) {
+                await unlink(file.path);
+            }
+        }
+        return files;
     }
 
     // law kolo tmm w 3da mn ali fo2 ybd2 b2a y5zn f assets

@@ -1,6 +1,23 @@
 import z from "zod";
-import { LanguageEnum, ProfileVisibilityEnum } from "../../common/enum";
+import { LanguageEnum, LogoutEnum, ProfileVisibilityEnum } from "../../common/enum";
 import { generalValidationFields } from "../../common/utils";
+
+export const logout = (lang: LanguageEnum) => {
+    return z.object({
+        body: z.object({
+            action: z.nativeEnum(LogoutEnum).optional(),
+            FCM: z.string().optional(),
+        }).optional(),
+    });
+};
+
+export const rotateToken = (lang: LanguageEnum) => {
+    return z.object({
+        body: z.object({
+            FCM: z.string().optional(),
+        }).optional(),
+    });
+};
 
 export const followUser = (lang: LanguageEnum) => {
     return z.object({

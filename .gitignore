@@ -8,5 +8,10 @@ dist/
 .env.*
 !.env.example
 
-
+# multer
 /assets
+
+
+# config
+src/config/*firebase-adminsdk*.json
+src/config/*service-account*.json

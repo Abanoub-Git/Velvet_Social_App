@@ -6,7 +6,8 @@ import { LanguageEnum } from "../../common/enum";
 export const loginSchema = (lang:LanguageEnum) =>
     z.strictObject({
         email: generalValidationFields.email(lang),
-        password: generalValidationFields.password(lang)
+        password: generalValidationFields.password(lang),
+        FCM: z.string().optional()
     })
 
 
@@ -14,7 +15,8 @@ export const login = (lang:LanguageEnum) => {
     return z.object({
         body: z.strictObject({
             email: generalValidationFields.email(lang),
-            password: generalValidationFields.password(lang)
+            password: generalValidationFields.password(lang),
+            FCM: z.string().optional()
         }),
         query: z.strictObject({
             lang: z.string().length(2).optional()
