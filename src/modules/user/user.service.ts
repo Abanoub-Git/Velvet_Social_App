@@ -1,12 +1,14 @@
 import mongoose, { HydratedDocument } from "mongoose"
-import { LogoutEnum } from "../../common/enum"
+import { FriendRequestEnum, LogoutEnum } from "../../common/enum"
 import { BadRequestException, ConflictException, NotfoundException } from "../../common/exception"
-import { UserRepository} from "../../common/repository"
+import { FriendRequestRepository, UserRepository} from "../../common/repository"
 import { cacheService, CacheService, JwtPayloadType, tokenService, TokenService,CloudService ,cloudService, notificationService, NotificationService} from "../../common/service"
 import { ACCESS_TOKEN_EXPIRES_IN } from "../../config"
 import { HUser } from "../../DB/model"
-import { IUser } from "../../common/interface"
+import { IFriendRequest, IUser } from "../../common/interface"
 import { IFile } from "../../common/types/multer.types.js"
+import { AcceptFriendRequestDto, SendFriendRequestDto, UnfollowUserDto } from "./dto/user.dto"
+import { toObjectId } from "../../common/utils"
 
 export class UserService {
     private readonly tokenService:TokenService
@@ -14,12 +16,14 @@ export class UserService {
     private readonly cacheService : CacheService
     private readonly cloudService : CloudService
     private readonly notificationService : NotificationService
+    private readonly friendRequestRepository : FriendRequestRepository
     constructor(){
         this.tokenService = tokenService
         this.userRepository=new UserRepository()
         this.cacheService = cacheService
         this.cloudService = cloudService
         this.notificationService = notificationService
+        this.friendRequestRepository = new FriendRequestRepository()
     }
 
 
@@ -33,6 +37,9 @@ export class UserService {
 
 
     // UPLOAD NORMAL AWS 
+    
+    
+    
     async profileImage(file: IFile, user: HUser): Promise<IUser> {
         const oldImage = user.image
         const { Key } = await this.cloudService.uploadLargeAsset({file,path: `User/${user._id.toString()}/profile`});
@@ -93,59 +100,119 @@ export class UserService {
     }
 
 
+    async sendFriendRequest({ receiverId, note }: SendFriendRequestDto,user: HUser): Promise<IFriendRequest> {
+        if(receiverId.toString() == user._id.toString()){
+            throw new ConflictException("You can not send friend request to yourself !!")
+        }
+        const receiver = await this.userRepository.findOne({
+            filter: { _id: receiverId }
+        })
+        if (!receiver) {
+            throw new NotfoundException("Invalid receiver account")
+        }
+        const checkRequestDuplicate = await this.friendRequestRepository.findOne({
+            filter: {
+            senderId: { $in: [user._id, receiverId] },
+            receiverId: { $in: [user._id, receiverId] }
+            }
+        })
+        if (checkRequestDuplicate) {
+            throw new ConflictException("Request already exist")
+        }
+        const request = await this.friendRequestRepository.create({
+            data: {
+            senderId: user._id,
+            receiverId: receiver._id,
+            note
+            }
+        })
+        return request.toJSON()
+    }
 
-    async followUser(currentUser: HydratedDocument<IUser>, targetUserId: string) {
-        if (currentUser._id.toString() === targetUserId) {
-            throw new BadRequestException("You cannot follow yourself");
+    
+    async acceptFriendRequest({ friendRequestId }: AcceptFriendRequestDto,user: HUser): Promise<IFriendRequest> {
+        const request = await this.friendRequestRepository.findOneAndUpdate({
+            filter: {
+                _id: friendRequestId,
+                status: FriendRequestEnum.PENDING,
+                receiverId: user._id
+            },
+            update: {
+                status: FriendRequestEnum.ACCEPTED
+            }
+        })
+        if (!request) {
+            throw new NotfoundException("Invalid request")
         }
-        const targetUser = await this.userRepository.findById({
-            id: new mongoose.Types.ObjectId(targetUserId),
-            options: { lean: false }
-        });
-        if (!targetUser) throw new NotfoundException("User not found");
-        const alreadyFollowing = currentUser.following?.some(
-            (id: mongoose.Types.ObjectId) => id.toString() === targetUserId
-        );
-        if (alreadyFollowing) {
-            throw new ConflictException("You are already following this user");
-        }
-        await this.userRepository.findByIdAndUpdate({
-            id: currentUser._id,
-            update: { $addToSet: { following: new mongoose.Types.ObjectId(targetUserId) } }
-        });
-        await this.userRepository.findByIdAndUpdate({
-            id: new mongoose.Types.ObjectId(targetUserId),
-            update: { $addToSet: { followers: currentUser._id } }
-        });
-        return { message: "User followed successfully" };
+        //3shan aletnen ysht8lo swa kda alsender hyob2a 3ndo alrec as friend w al3ks 
+        await Promise.all([
+            this.userRepository.updateOne({
+                filter: { _id: request.senderId },
+                update: {
+                    $addToSet: { friends: request.receiverId }
+                }
+            }),
+            this.userRepository.updateOne({
+                filter: { _id: request.receiverId },
+                update: {
+                    $addToSet: { friends: request.senderId }
+                }
+            })
+        ])
+        return request.toJSON()
     }
 
 
+    async cancelFriendRequest({ friendRequestId }: AcceptFriendRequestDto,user: HUser): Promise<IFriendRequest> {
+        const request = await this.friendRequestRepository.findOneAndDelete({
+            filter: {
+                _id: friendRequestId,
+                status: FriendRequestEnum.PENDING,
+                $or:[{senderId: user._id},{receiverId: user._id}]
+            },
+        })
+        if (!request) {
+            throw new NotfoundException("Invalid request")
+        }
+        return request.toJSON()
+    }
 
-    async unfollowUser(currentUser: HydratedDocument<IUser>, targetUserId: string) {
-        if (currentUser._id.toString() === targetUserId) {
-            throw new BadRequestException("You cannot unfollow yourself");
+
+    async unfollowUser({ userId }: UnfollowUserDto, user: HUser): Promise<{ message: string }> {
+        if (userId.toString() === user._id.toString()) {
+            throw new ConflictException("You cannot unfollow or remove yourself")
         }
-        const targetUser = await this.userRepository.findById({
-            id: new mongoose.Types.ObjectId(targetUserId),
-            options: { lean: false }
-        });
-        if (!targetUser) throw new NotfoundException("User not found");
-        const isFollowing = currentUser.following?.some(
-            (id: mongoose.Types.ObjectId) => id.toString() === targetUserId
-        );
-        if (!isFollowing) {
-            throw new ConflictException("You are not following this user");
+        const targetUser = await this.userRepository.findById({ id: toObjectId(userId) })
+        if (!targetUser) {
+            throw new NotfoundException("User not found")
         }
-        await this.userRepository.findByIdAndUpdate({
-            id: currentUser._id,
-            update: { $pull: { following: new mongoose.Types.ObjectId(targetUserId) } }
-        });
-        await this.userRepository.findByIdAndUpdate({
-            id: new mongoose.Types.ObjectId(targetUserId),
-            update: { $pull: { followers: currentUser._id } }
-        });
-        return { message: "User unfollowed successfully" };
+        const isFriend = user.friends?.some((f: any) => f.toString() === userId.toString())
+        if (!isFriend) {
+            throw new NotfoundException("Friendship does not exist")
+        }
+        await Promise.all([
+            this.userRepository.updateOne({
+                filter: { _id: user._id },
+                update: {
+                    $pull: { friends: toObjectId(userId) }
+                }
+            }),
+            this.userRepository.updateOne({
+                filter: { _id: toObjectId(userId) },
+                update: {
+                    $pull: { friends: user._id }
+                }
+            }),
+            this.friendRequestRepository.deleteMany({
+                filter: {
+                    $or: [
+                        { senderId: user._id, receiverId: toObjectId(userId) },
+                        { senderId: toObjectId(userId), receiverId: user._id }
+                    ]
+                }
+            })
+        ])
+        return { message: "Friend removed successfully" }
     }
 
 
@@ -175,8 +242,9 @@ export class UserService {
         return result;
     }
 
+
     async getSuggestions(currentUser: HydratedDocument<IUser>, page: number = 1, limit: number = 10) {
-        const followingIds = currentUser.following || [];
+        const followingIds = currentUser.friends || [];
         const excludeIds = [currentUser._id, ...followingIds];
         const filter = {
             _id: { $nin: excludeIds },
@@ -189,6 +257,7 @@ export class UserService {
         return result;
     }
 
+
     async getSettings(user: HydratedDocument<IUser>) {
         const account = await this.userRepository.findById({
             id: user._id,
@@ -198,6 +267,7 @@ export class UserService {
         if (!account) throw new NotfoundException("User not found");
         return account;
     }
+
 
     async updateSettings(user: HydratedDocument<IUser>, data: {
         profileVisibility?: number;

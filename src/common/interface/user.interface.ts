@@ -18,8 +18,7 @@ export interface IUser {
     gender: GenderEnum;
     role: RoleEnum;
     profileVisibility: ProfileVisibilityEnum;
-    followers: mongoose.Types.ObjectId[];
-    following: mongoose.Types.ObjectId[];
+    friends: mongoose.Types.ObjectId[] | IUser[];
     createdAt?:string;
     updatedAt?:string;
 }

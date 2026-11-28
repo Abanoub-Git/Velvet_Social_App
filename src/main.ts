@@ -4,15 +4,22 @@ import { authenticationController, commentController, notificationController, po
 import { globalErrorHandling } from './middleware'
 import { PORT } from './config'
 import { bootstrapDB } from './DB/connection.db'
-import { cloudService, notificationService } from './common/service'
+import { cloudService } from './common/service'
 import { promisify } from 'node:util'
 import { pipeline } from 'node:stream'
+import { createHandler } from 'graphql-http/lib/use/express'
+import { schema } from './modules/graphql'
 const s3ResponsePipe = promisify(pipeline)
 const app:express.Application = express() //msh mandatory a3ml kda 3shan hya constant w ba5od alvalue bta3to mn alintializer
 
 app.use(cors(),express.json())
 app.use("/assets", express.static("./assets"));
 bootstrapDB(app,PORT)
+
+
+
+app.all("/graphql",createHandler({schema:schema}))
+
 
 
 app.get("/uploads/pre-signed/*path", async (req: express.Request, res: express.Response, next: express.NextFunction) => {
@@ -49,3 +56,6 @@ app.use('/post', postController)
 app.use('/comment', commentController)
 app.use('/notification', notificationController)
 app.use(globalErrorHandling)
+
+
+

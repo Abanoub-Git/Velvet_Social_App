@@ -29,13 +29,13 @@ export const generalValidationFields = {
     username: (lang:LanguageEnum) => z.string().min(2, { message: lang === LanguageEnum.AR ? translateObj.username.ar : translateObj.username.en }),
     phone: (lang:LanguageEnum) => z.e164(),
     id: (lang:LanguageEnum) => z.string().refine((data) => { return mongoose.Types.ObjectId.isValid(data) }, { message: "Invalid format" }),
-    file: (lang:LanguageEnum) => z.strictObject({
+    file: (lang:LanguageEnum) => z.object({
         fieldname: z.string(),
         originalname: z.string(),
         encoding: z.string(),
         mimetype: z.string(),
         buffer: z.instanceof(Buffer),
         size: z.number(),
-        path: z.string()
+        path: z.string().optional()//msh m7tageno 3shan 5las b2a opt msh hn5zno 3shan b2ena cloud msh hngeb buffer w n7wlo string 3altmp files
     })
 }

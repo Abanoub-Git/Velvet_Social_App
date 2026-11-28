@@ -9,6 +9,7 @@ export interface INotification {
     type: NotificationTypeEnum | string;
     target_id?: mongoose.Types.ObjectId | string;
     is_read: boolean;
+    is_seen?: boolean;
     created_at?: Date;
     createdAt?: Date;
     updatedAt?: Date;

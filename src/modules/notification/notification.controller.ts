@@ -47,8 +47,26 @@ router.get("/count",authentication(),
     )
 );
 
-//Mark all my notifications as read
+//Mark all my notifications as read / seen
 router.patch("/read-all",authentication(),
+    responseFormatter(
+        async (req: Request, res: Response, next: NextFunction): Promise<IResponse> => {
+            const data = await notificationAppService.markAllAsRead(req.user);
+            return { data, status: 200 };
+        }
+    )
+);
+
+router.patch("/seen-all",authentication(),
+    responseFormatter(
+        async (req: Request, res: Response, next: NextFunction): Promise<IResponse> => {
+            const data = await notificationAppService.markAllAsRead(req.user);
+            return { data, status: 200 };
+        }
+    )
+);
+
+router.patch("/seen",authentication(),
     responseFormatter(
         async (req: Request, res: Response, next: NextFunction): Promise<IResponse> => {
             const data = await notificationAppService.markAllAsRead(req.user);
@@ -98,8 +116,17 @@ router.get("/:notificationId",authentication(),validation(validators.getSingleNo
     )
 );
 
-// Mark specific notification as read
+// Mark specific notification as read / seen
 router.patch("/:notificationId/read",authentication(),validation(validators.getSingleNotification),
+    responseFormatter(
+        async (req: Request, res: Response, next: NextFunction): Promise<IResponse> => {
+            const data = await notificationAppService.markAsRead(req.validate.params.notificationId, req.user);
+            return { data, status: 200 };
+        }
+    )
+);
+
+router.patch("/:notificationId/seen",authentication(),validation(validators.getSingleNotification),
     responseFormatter(
         async (req: Request, res: Response, next: NextFunction): Promise<IResponse> => {
             const data = await notificationAppService.markAsRead(req.validate.params.notificationId, req.user);

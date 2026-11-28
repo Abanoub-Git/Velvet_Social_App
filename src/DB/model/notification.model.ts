@@ -28,6 +28,7 @@ const notificationSchema = new mongoose.Schema<INotification>({
         type: Boolean,
         default: false,
         index: true,
+        alias: "is_seen",
     },
     created_at: {
         type: Date,

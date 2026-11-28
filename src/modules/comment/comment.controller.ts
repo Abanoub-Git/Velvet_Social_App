@@ -1,96 +1,110 @@
 import { NextFunction, Request, Response, Router } from "express";
-import { StorageApproachEnum } from "../../common/enum";
-import { IComment, IResponse } from "../../common/interface";
+import { IPaginate, IComment, IResponse } from "../../common/interface";
+import { IFile } from "../../common/types/multer.types.js";
 import { fileValidation, localFileUpload } from "../../common/utils/multer";
 import { authentication, responseFormatter, uploadMiddleware, validation } from "../../middleware";
 import { commentService } from "./comment.service";
 import * as validators from "./comment.validation";
+import { ListDto, ReactDto, UpdateCommentDto } from "./dto/comment.dto";
 
 const router = Router({ caseSensitive: true, strict: true });
 
-// 1. Create Comment on a Post
-router.post(
-    "/:postId",
-    authentication(),
-    uploadMiddleware({
-        isRequired: false,
-        multerMiddleware: localFileUpload({ storageApproach: StorageApproachEnum.MEMORY }).array("attachments"),
-        validation: fileValidation.image,
-        customPath: "comments",
-    }),
-    validation(validators.createComment),
-    responseFormatter(
-        async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IComment>> => {
-            const data = await commentService.createComment(
-                req.validate.params,
-                req.validate.body,
-                req.user,
-                req.files as Express.Multer.File[]
-            );
-            return { data, status: 201 };
-        }
-    )
+
+router.post("/", authentication(),
+  uploadMiddleware({
+    multerMiddleware: localFileUpload({}).array("attachments", 3),
+    validation: fileValidation.image,
+  }),
+  validation(validators.createComment),
+  responseFormatter(
+    async (req: Request, res: Response, next: NextFunction): Promise<IResponse<any>> => {
+      const request = await commentService.createComment(req.validate.body, req.user, req.files as IFile[]);
+      return { data: request };
+    }
+  )
 );
 
-// 2. Get All Comments for a Post
-router.get(
-    "/post/:postId",
-    validation(validators.getPostComments),
-    responseFormatter(
-        async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IComment[]>> => {
-            const data = await commentService.getPostComments(req.validate.params);
-            return { data, status: 200 };
-        }
-    )
+
+
+router.post("/reply", authentication(),
+  uploadMiddleware({
+    multerMiddleware: localFileUpload({}).array("attachments", 3),
+    validation: fileValidation.image,
+  }),
+  validation(validators.replyComment),
+  responseFormatter(
+    async (req: Request, res: Response, next: NextFunction): Promise<IResponse<any>> => {
+      const request = await commentService.replyOnComment(req.validate.body, req.user, req.files as IFile[]);
+      return { data: request };
+    }
+  )
 );
 
-// 3. Get Single Comment by ID
-router.get(
-    "/:commentId",
-    validation(validators.getSingleComment),
-    responseFormatter(
-        async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IComment>> => {
-            const data = await commentService.getSingleComment(req.validate.params);
-            return { data, status: 200 };
-        }
-    )
+
+
+router.get("/", authentication(),
+  validation(validators.list),
+  responseFormatter(
+    async (req: Request, response: Response, next: NextFunction): Promise<IResponse<IPaginate<IComment>>> => {
+      const data = await commentService.list(req.user, req.validate.query as ListDto["query"])
+      return { status: 200, data }
+    }
+  )
+)
+
+
+router.get("/:commentId", validation(validators.getSingleComment),
+  responseFormatter(
+    async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IComment>> => {
+      const data = await commentService.getSingleComment(req.validate.params);
+      return { data, status: 200 };
+    }
+  )
 );
 
-// 4. Update Comment (owner only)
-router.patch(
-    "/:commentId",
-    authentication(),
-    uploadMiddleware({
-        isRequired: false,
-        multerMiddleware: localFileUpload({ storageApproach: StorageApproachEnum.MEMORY }).array("attachments"),
-        validation: fileValidation.image,
-        customPath: "comments",
-    }),
-    validation(validators.updateComment),
-    responseFormatter(
-        async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IComment>> => {
-            const data = await commentService.updateComment(
-                req.validate.params,
-                req.validate.body,
-                req.user,
-                req.files as Express.Multer.File[]
-            );
-            return { data, status: 200 };
-        }
-    )
+
+
+
+router.patch("/:commentId/react",
+  authentication(),
+  validation(validators.react),
+  responseFormatter(
+    async (req: Request, response: Response, next: NextFunction): Promise<IResponse<IComment>> => {
+      const data = await commentService.react(req.user, req.params as ReactDto["params"], req.validate.body)
+      return { data }
+    }
+  )
+)
+
+
+router.patch("/:commentId", authentication(),
+  uploadMiddleware({
+    multerMiddleware: localFileUpload({}).array("attachments", 3),
+    validation: fileValidation.image,
+    isRequired: false,
+  }),
+  validation(validators.updateComment),
+  responseFormatter(
+    async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IComment>> => {
+      const comment = await commentService.updateComment(
+        req.params as UpdateCommentDto["params"],
+        req.validate.body,
+        req.user,
+        req.files as IFile[]
+      );
+      return { data: comment };
+    }
+  )
 );
 
-// 5. Delete Comment (comment owner or post owner)
-router.delete(
-    "/:commentId",
-    authentication(),
-    validation(validators.deleteComment),
-    responseFormatter(
-        async (req: Request, res: Response, next: NextFunction): Promise<IResponse<void>> => {
-            await commentService.deleteComment(req.validate.params, req.user);
-            return { status: 200 };
-        }
-    )
+router.delete("/:commentId", authentication(),
+  validation(validators.deleteComment),
+  responseFormatter(
+    async (req: Request, res: Response, next: NextFunction): Promise<IResponse> => {
+      const data = await commentService.deleteComment(req.params as any, req.user);
+      return { data, status: 200 };
+    }
+  )
 );
 
 export default router;

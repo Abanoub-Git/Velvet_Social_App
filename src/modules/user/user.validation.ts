@@ -19,13 +19,13 @@ export const rotateToken = (lang: LanguageEnum) => {
     });
 };
 
-export const followUser = (lang: LanguageEnum) => {
-    return z.object({
-        params: z.strictObject({
-            userId: generalValidationFields.id(lang),
-        })
-    });
-};
+// export const followUser = (lang: LanguageEnum) => {
+//     return z.object({
+//         params: z.strictObject({
+//             userId: generalValidationFields.id(lang),
+//         })
+//     });
+// };
 
 export const unfollowUser = (lang: LanguageEnum) => {
     return z.object({
@@ -34,6 +34,27 @@ export const unfollowUser = (lang: LanguageEnum) => {
         })
     });
 };
+
+
+
+export const sendFriendRequest = (lang: LanguageEnum) => {
+  return z.object({
+    body: z.strictObject({
+      receiverId: generalValidationFields.id(lang),
+      note: z.string().optional(),
+    })
+  })
+}
+
+
+export const acceptFriendRequest = (lang: LanguageEnum) => {
+  return z.object({
+    params: z.strictObject({
+      friendRequestId: generalValidationFields.id(lang),
+    })
+  })
+}
+
 
 export const searchUsers = (lang: LanguageEnum) => {
     return z.object({

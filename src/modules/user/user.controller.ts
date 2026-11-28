@@ -5,11 +5,12 @@ import { getIssuer } from "../../common/utils";
 import { TokenTypeEnum } from "../../common/enum";
 import { fileValidation, localFileUpload } from "../../common/utils/multer";
 import * as validators from './user.validation';
-import { IResponse, IUser } from "../../common/interface";
+import { IFriendRequest, IResponse, IUser } from "../../common/interface";
 import { IFile } from "../../common/types/multer.types.js";
-
+import { AcceptFriendRequestDto } from "./dto/user.dto";
 
 const router = Router({ caseSensitive: true, strict: true });
+
 
 router.get("/", authentication(), responseFormatter(
     async (req: Request, res: Response, next: NextFunction) => {
@@ -30,6 +31,8 @@ router.get("/", authentication(), responseFormatter(
 
 
 // UPLOAD NORMAL AWS 
+
+
 router.patch("/profile-image",authentication(),
     uploadMiddleware({
         multerMiddleware: localFileUpload({}).single("attachment"),
@@ -82,23 +85,62 @@ router.post("/logout", authentication(), validation(validators.logout),
 
 
 
-router.post("/follow/:userId",authentication(),validation(validators.followUser),
+router.post("/send-friend-request",authentication(),
+    validation(validators.sendFriendRequest),
+    responseFormatter(
+        async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IFriendRequest>> => {
+            const request = await userService.sendFriendRequest(req.body, req.user)
+            return { data: request }
+        }
+    )
+)
+
+//lazm alreceiever howa ali y3ml accept
+router.patch("/accept-friend-request/:friendRequestId",authentication(),
+    validation(validators.acceptFriendRequest),
+    responseFormatter(
+        async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IFriendRequest>> => {
+            const request = await userService.acceptFriendRequest(req.params as AcceptFriendRequestDto, req.user)
+            return { data: request }
+        }
+    )
+)
+
+
+//byshilo mn aldatabase asln law 3mlo cancel 
+router.patch("/cancel-friend-request/:friendRequestId",authentication(),
+    validation(validators.acceptFriendRequest),
+    responseFormatter(
+        async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IFriendRequest>> => {
+            const request = await userService.cancelFriendRequest(req.params as AcceptFriendRequestDto, req.user)
+            return { data: request }
+        }
+    )
+)
+
+//btshilo mn 3ndk zi fb bs lsa enta 3ndo w howa msh 3ndk
+router.patch("/unfollow/:userId", authentication(),
+    validation(validators.unfollowUser),
     responseFormatter(
         async (req: Request, res: Response, next: NextFunction): Promise<IResponse> => {
-            const data = await userService.followUser(req.user, req.validate.params.userId);
+            const data = await userService.unfollowUser(req.params as any, req.user);
             return { data, status: 200 };
         }
     )
 );
 
-router.delete("/unfollow/:userId",authentication(),validation(validators.unfollowUser),
+
+//btshilo mn alfriends mn 3ndk w enta bttshal mn 3ndo 
+router.patch("/remove-friend/:userId", authentication(),
+    validation(validators.unfollowUser),
     responseFormatter(
         async (req: Request, res: Response, next: NextFunction): Promise<IResponse> => {
-            const data = await userService.unfollowUser(req.user, req.validate.params.userId);
+            const data = await userService.unfollowUser(req.params as any, req.user);
             return { data, status: 200 };
         }
     )
 );
+
 
 
 
@@ -121,7 +163,6 @@ router.get("/suggestions",authentication(),responseFormatter(
         }
     )
 );
-
 
 
 router.get("/settings",authentication(),

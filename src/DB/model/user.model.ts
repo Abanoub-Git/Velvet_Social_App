@@ -57,14 +57,11 @@ const userSchema = new mongoose.Schema<IUser>({
         enum: ProfileVisibilityEnum,
         default: ProfileVisibilityEnum.PUBLIC
     },
-    followers: [{
+    friends: [{
         type: mongoose.Schema.Types.ObjectId,
         ref: "User"
     }],
-    following: [{
-        type: mongoose.Schema.Types.ObjectId,
-        ref: "User"
-    }],
+   
 
 
 }, {

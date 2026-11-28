@@ -41,21 +41,19 @@ export const localFileUpload = ({maxFileSize = 5,storageApproach=StorageApproach
 
 //di ro7 almshro3 bt3ml process w bt5zn alfile f alpath w kol 7aga 
 export const processFile = async ({customPath = "general", file, validation}:{customPath?:string, file:Express.Multer.File, validation:string[] }) => {
-    if(file.path){
+    if(file.path && !file.buffer){
         file.buffer = await readFile(file.path)
     }
     const result = await fileTypeFromBuffer(file.buffer)
     if (!result || !validation.includes(result.mime)) {
-        await unlink(file.path)
+        if (file.path) {
+            await unlink(file.path)
+        }
         throw new BadRequestException("Invalid file formats")
     } else {
-        // await mkdir(resolve(`./assets/${customPath}`), {recursive:true}) //law msh mwgod e3mlo creation 8er kda kml
-        // const uniqueFilePath = `assets/${customPath}/${randomUUID()}.${result.ext}`
-        // await writeFile(resolve(`./${uniqueFilePath}`), file.buffer);
         if(file.path){
             await unlink(file.path)
         }
-        // file.path = uniqueFilePath
         return file
     }
 }
@@ -64,8 +62,6 @@ export const processFile = async ({customPath = "general", file, validation}:{cu
 
 //b3ed est5dam processFile feha lma brf3 aktr mn file
 export const processFiles = async ({customPath="general", files, validation}:{customPath?:string, files:Express.Multer.File[], validation:string[] }) => {
-    const validatedFiles = []
-    // hy3ml validate 3al7aga ali d5lalo alawl
     for (const file of files) {
         if (file.path && !file.buffer) {
             file.buffer = await readFile(file.path);
@@ -77,29 +73,11 @@ export const processFiles = async ({customPath="general", files, validation}:{cu
             }
             throw new BadRequestException("Invalid file formats")
         }
-        validatedFiles.push({file, result})
-    }
-
-    // Do not save to local assets if customPath is "posts" or "User"
-    if (customPath === "posts" || customPath === "User") {
-        for (const { file } of validatedFiles) {
-            if (file.path) {
-                await unlink(file.path);
-            }
+        if (file.path) {
+            await unlink(file.path);
         }
-        return files;
     }
-
-    // law kolo tmm w 3da mn ali fo2 ybd2 b2a y5zn f assets
-    const assets = []
-    for (const { file, result } of validatedFiles) {
-        const uniqueFilePath = `${customPath}/${randomUUID()}.${result.ext}`;
-        await mkdir(resolve(`./assets/${customPath}`), { recursive: true });
-        await writeFile(resolve(`./assets/${uniqueFilePath}`), file.buffer);
-        file.path = `assets/${uniqueFilePath}`;
-        assets.push(file);
-    }
-    return assets
+    return files;
 }
 
 
@@ -109,9 +87,18 @@ export const processFields = async ({customPath="general", fields, validation}:{
     const assets = []
     for (const field of Object.keys(fields)) {
         for (const file of fields[field] as Express.Multer.File[]) {
+            if (file.path && !file.buffer) {
+                file.buffer = await readFile(file.path);
+            }
             const result = await fileTypeFromBuffer(file.buffer)
             if (!result || !validation.includes(result.mime)) {
+                if (file.path) {
+                    await unlink(file.path);
+                }
                 throw new BadRequestException("Invalid file formats")
+            }
+            if (file.path) {
+                await unlink(file.path);
             }
         }
     }

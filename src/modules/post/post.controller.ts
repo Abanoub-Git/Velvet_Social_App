@@ -1,38 +1,41 @@
 import { NextFunction, Request, Response, Router } from "express";
-import { StorageApproachEnum } from "../../common/enum";
-import { IPost, IResponse } from "../../common/interface";
+import { IPaginate, IPost, IResponse } from "../../common/interface";
 import { IFile } from "../../common/types/multer.types.js";
 import { fileValidation, localFileUpload } from "../../common/utils/multer";
 import { authentication, responseFormatter, uploadMiddleware, validation } from "../../middleware";
 import { postService } from "./post.service";
 import * as validators from "./post.validation";
+import { ListDto, ReactDto, UpdatePostDto } from "./dto/post.dto";
 
 const router = Router({ caseSensitive: true, strict: true });
 
+
 router.post("/",authentication(),
-    uploadMiddleware({
-        isRequired: false,
-        multerMiddleware: localFileUpload({ maxFileSize: 25, storageApproach: StorageApproachEnum.MEMORY }).array("attachments", 3),
-        validation: fileValidation.media,
-        customPath: "posts",
-    }),
-    validation(validators.createPost),
-    responseFormatter(
-        async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IPost>> => {
-            const data = await postService.createPost(req.validate.body, req.user, req.files as IFile[]);
-            return { data, status: 201 };
-        }
-    )
+  uploadMiddleware({
+    multerMiddleware: localFileUpload({}).array("attachments", 3),
+    validation: fileValidation.image,
+  }),
+  validation(validators.createPost),
+  responseFormatter(
+    async (req: Request,res: Response,next: NextFunction): Promise<IResponse<any>> => {
+      const request = await postService.createPost(req.validate.body,req.user,req.files as IFile[]);
+      return { data: request };
+    }
+  )
 );
 
+
+
 router.get("/",authentication(),
-    responseFormatter(
-        async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IPost[]>> => {
-            const data = await postService.getAllPosts(req.user);
-            return { data, status: 200 };
-        }
-    )
-);
+  validation(validators.list),
+  responseFormatter(
+    async (req: Request, response: Response, next: NextFunction): Promise<IResponse<IPaginate<IPost>>> => {
+      const data = await postService.list(req.user, req.validate.query as ListDto["query"])
+      return { status: 200, data }
+    }
+  )
+)
+
 
 router.get("/:postId",validation(validators.getSinglePost),
     responseFormatter(
@@ -43,35 +46,43 @@ router.get("/:postId",validation(validators.getSinglePost),
     )
 );
 
+
 router.patch("/:postId",authentication(),
-    uploadMiddleware({
-        isRequired: false,
-        multerMiddleware: localFileUpload({ maxFileSize: 25, storageApproach: StorageApproachEnum.MEMORY }).array("attachments", 10),
-        validation: fileValidation.media,
-        customPath: "posts",
-    }),
-    validation(validators.updatePost),
-    responseFormatter(
-        async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IPost>> => {
-            const data = await postService.updatePost(
-                req.validate.params,
-                req.validate.body,
-                req.user,
-                req.files as IFile[]
-            );
-            return { data, status: 200 };
-        }
-    )
+  uploadMiddleware({
+    multerMiddleware: localFileUpload({}).array("attachments", 3),
+    validation: fileValidation.image,
+    isRequired: false,
+  }),
+  validation(validators.updatePost),
+  responseFormatter(
+    async (req: Request,res: Response,next: NextFunction): Promise<IResponse<IPost>> => {
+      const post = await postService.updatePost(req.params as UpdatePostDto['params'],req.validate.body,req.user, req.files as IFile[]);
+      return { data: post };
+    }
+  )
 );
 
-router.delete("/:postId",authentication(),
-    validation(validators.deletePost),
+
+router.patch("/:postId/react",
+    authentication(),
+    validation(validators.react),
     responseFormatter(
-        async (req: Request, res: Response, next: NextFunction): Promise<IResponse<void>> => {
-            await postService.deletePost(req.validate.params, req.user);
-            return { status: 200 };
+        async (req: Request, response: Response, next: NextFunction): Promise<IResponse<IPost>> => {
+            const data = await postService.react(req.user, req.params as ReactDto["params"], req.validate.body)
+            return { data }
         }
     )
+)
+
+
+router.delete("/:postId", authentication(),
+  validation(validators.deletePost),
+  responseFormatter(
+    async (req: Request, res: Response, next: NextFunction): Promise<IResponse> => {
+      const data = await postService.deletePost(req.params as any, req.user);
+      return { data, status: 200 };
+    }
+  )
 );
 
 export default router;

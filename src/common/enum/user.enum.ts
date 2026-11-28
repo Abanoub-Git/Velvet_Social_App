@@ -27,3 +27,9 @@ export enum ProfileVisibilityEnum {
     PUBLIC,
     PRIVATE
 }
+
+
+export enum FriendRequestEnum {
+    PENDING,
+    ACCEPTED
+}

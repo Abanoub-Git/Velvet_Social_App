@@ -1,59 +1,84 @@
-import mongoose, { HydratedDocument } from "mongoose";
+import { HydratedDocument } from "mongoose";
 import { BadRequestException, ForbiddenException, NotfoundException } from "../../common/exception";
-import { IComment, IPost } from "../../common/interface";
-import { CommentRepository, PostRepository } from "../../common/repository";
-import { toObjectId } from "../../common/utils";
+import { IPaginate, IComment } from "../../common/interface";
+import { CloudService, cloudService } from "../../common/service";
+import { IFile } from "../../common/types/multer.types.js";
+import { createOtp, toObjectId } from "../../common/utils";
 import { HUser } from "../../DB/model";
+import { CommentRepository, NotificationRepository, UserRepository } from "../../common/repository";
+import { CreateCommentDto, ListDto, ReactDto, ReplyCommentDto, UpdateCommentDto } from "./dto/comment.dto";
+import { postService, PostService } from "../post";
+import { NotificationTypeEnum } from "../../common/enum";
+import { notificationAppService } from "../notification/notification.service";
 
 export class CommentService {
     private readonly commentRepository: CommentRepository;
-    private readonly postRepository: PostRepository;
+    private readonly postService: PostService;
+    private readonly userRepository: UserRepository;
+    private readonly notificationRepository: NotificationRepository;
+    private readonly cloudService: CloudService;
 
     constructor() {
+        this.postService = postService;
+        this.userRepository = new UserRepository();
         this.commentRepository = new CommentRepository();
-        this.postRepository = new PostRepository();
+        this.notificationRepository = new NotificationRepository();
+        this.cloudService = cloudService;
     }
 
-    private async findPostOrThrow(postId: string | mongoose.Types.ObjectId): Promise<HydratedDocument<IPost>> {
-        const id = typeof postId === "string" ? toObjectId(postId) : postId;
-        const post = await this.postRepository.findById({ id });
-        if (!post) {
-            throw new NotfoundException("Post not found");
+
+    async list(user: HUser, { limit = 10, page = 1, search, postId, parentId, commentId }: ListDto["query"]): Promise<IPaginate<IComment>> {
+        const filter: any = {};
+        if (postId) {
+            await this.postService.getPost(postId, user);
+            filter.postId = toObjectId(postId);
         }
-        return post;
-    }
-
-    async createComment(
-        { postId }: { postId: string },
-        { content }: { content: string },
-        user: HUser,
-        files?: Express.Multer.File[]
-    ): Promise<HydratedDocument<IComment>> {
-        const post = await this.findPostOrThrow(postId);
-        const attachments = files?.map((file) => file.path) ?? [];
-        const comment = await this.commentRepository.createOne({
-            data: {
-                content,
-                attachments,
-                postId: post._id,
-                userId: user._id,
-            },
+        const parent = parentId || commentId;
+        if (parent) {
+            filter.commentId = toObjectId(parent);
+        } else {
+            filter.$or = [{ commentId: { $exists: false } }, { commentId: null }];
+        }
+        return await this.commentRepository.paginate({
+            filter,
+            page,
+            limit,
+            options: {
+                sort: { createdAt: -1 },
+                populate: [
+                    { path: "createdBy", select: "firstName lastName username image" },
+                    {
+                        path: "replies",
+                        populate: [
+                            { path: "createdBy", select: "firstName lastName username image" },
+                            { path: "replies" }
+                        ]
+                    }
+                ]
+            }
         });
-        return comment;
     }
 
-    async getPostComments({ postId }: { postId: string }): Promise<HydratedDocument<IComment>[]> {
-        const post = await this.findPostOrThrow(postId);
-        const comments = await this.commentRepository.find({
-            filter: { postId: post._id },
-            options: { sort: { createdAt: -1 } },
-        });
-        return comments;
-    }
 
-    async getSingleComment({ commentId }: { commentId: string }): Promise<HydratedDocument<IComment>> {
+    async getSingleComment({ commentId, CommentId }: { commentId?: string; CommentId?: string }): Promise<HydratedDocument<IComment>> {
+        const targetId = commentId || CommentId;
+        if (!targetId) {
+            throw new NotfoundException("Comment not found");
+        }
         const comment = await this.commentRepository.findById({
-            id: toObjectId(commentId),
+            id: toObjectId(targetId),
+            options: {
+                populate: [
+                    { path: "createdBy", select: "firstName lastName username image" },
+                    {
+                        path: "replies",
+                        populate: [
+                            { path: "createdBy", select: "firstName lastName username image" },
+                            { path: "replies" }
+                        ]
+                    }
+                ]
+            }
         });
         if (!comment) {
             throw new NotfoundException("Comment not found");
@@ -61,50 +86,370 @@ export class CommentService {
         return comment;
     }
 
-    async updateComment(
-        { commentId }: { commentId: string },
-        { content }: { content?: string | undefined },
-        user: HUser,
-        files?: Express.Multer.File[]
-    ): Promise<HydratedDocument<IComment>> {
-        const comment = await this.getSingleComment({ commentId });
-        if (comment.userId.toString() !== user._id.toString()) {
-            throw new ForbiddenException("You are not allowed to update this comment");
+
+    async createComment({ postId, parentId, commentId, content, mentions }: CreateCommentDto["body"], user: HUser, files: IFile[] = []): Promise<IComment> {
+        const parent = parentId || commentId;
+        if (parent) {
+            return await this.replyOnComment({ commentId: parent, postId, content, mentions } as any, user, files);
+        }
+        const post = await this.postService.getPost(postId, user);
+        let assetsId = createOtp();
+        let attachments: string[] = [];
+        if (mentions?.length && (await this.userRepository.find({
+            filter: { _id: { $in: mentions } },
+        })).length !== mentions.length) {
+            throw new NotfoundException("Some of mentioned account not exist");
+        }
+        if (files?.length) {
+            attachments = await this.cloudService.uploadAssets({
+                files,
+                path: `Post/${post.folderId}/Comments/${assetsId}`,
+            });
         }
 
-        const newAttachments = files?.map((file) => file.path) ?? [];
-        if (content === undefined && newAttachments.length === 0) {
-            throw new BadRequestException("At least content or attachments must be provided");
+        const comment = await this.commentRepository.createOne({
+            data: { postId, createdBy: user._id, assetsId, content, attachments, mentions },
+        });
+
+        // Notifications
+        const mentionRecipientIds = Array.from(new Set((mentions || []).map((m: any) => m.toString())))
+            .filter(id => id !== user._id.toString());
+        if (mentionRecipientIds.length) {
+            await notificationAppService.createNotification({
+                recipient_ids: mentionRecipientIds,
+                type: NotificationTypeEnum.COMMENT,
+                target_id: comment._id.toString(),
+                title: "New Mention",
+                body: `${user.username || user.firstName} mentioned you in a comment`
+            }, user);
+        }
+        const postOwnerId = (post.createBy?.toString() || (post as any).createdBy?.toString());
+        if (postOwnerId && postOwnerId !== user._id.toString() && !mentionRecipientIds.includes(postOwnerId)) {
+            await notificationAppService.createNotification({
+                recipient_id: postOwnerId,
+                type: NotificationTypeEnum.COMMENT,
+                target_id: comment._id.toString(),
+                title: "New Comment",
+                body: `${user.username || user.firstName} commented on your post`
+            }, user);
         }
 
-        if (content !== undefined) {
-            comment.content = content;
-        }
-        if (newAttachments.length > 0) {
-            comment.attachments = [...(comment.attachments ?? []), ...newAttachments];
-        }
-
-        await comment.save();
         return comment;
     }
 
-    async deleteComment({ commentId }: { commentId: string }, user: HUser): Promise<void> {
-        const comment = await this.getSingleComment({ commentId });
-        const isCommentOwner = comment.userId.toString() === user._id.toString();
 
-        if (!isCommentOwner) {
-            const post = await this.findPostOrThrow(comment.postId);
-            const isPostOwner = post.userId.toString() === user._id.toString();
-            if (!isPostOwner) {
-                throw new ForbiddenException("You are not allowed to delete this comment");
+
+    async replyOnComment({ commentId, parentId, postId, content, mentions }: ReplyCommentDto["body"], user: HUser, files: IFile[] = []): Promise<IComment> {
+        const targetParentId = commentId || parentId;
+        const parentComment = await this.commentRepository.findOne({
+            filter: {
+                _id: targetParentId
+            },
+            options: {
+                populate: [{ path: "postId", match: { ...this.postService.getPrivacy(user) } }]
+            }
+        });
+        if (!parentComment?.postId) {
+            throw new NotfoundException("Fail to find matching comment");
+        }
+        const post = await this.postService.getPost(postId, user);
+        let assetsId = createOtp();
+        let attachments: string[] = [];
+        if (mentions?.length && (await this.userRepository.find({
+            filter: { _id: { $in: mentions } },
+        })).length !== mentions.length) {
+            throw new NotfoundException("Some of mentioned account not exist");
+        }
+        if (files?.length) {
+            attachments = await this.cloudService.uploadAssets({
+                files,
+                path: `Post/${post.folderId}/Comments/${assetsId}`,
+            });
+        }
+
+        const comment = await this.commentRepository.createOne({
+            data: { commentId: targetParentId, postId, createdBy: user._id, assetsId, content, attachments, mentions },
+        });
+
+        // Notifications
+        const mentionRecipientIds = Array.from(new Set((mentions || []).map((m: any) => m.toString())))
+            .filter(id => id !== user._id.toString());
+        if (mentionRecipientIds.length) {
+            await notificationAppService.createNotification({
+                recipient_ids: mentionRecipientIds,
+                type: NotificationTypeEnum.COMMENT,
+                target_id: comment._id.toString(),
+                title: "New Mention",
+                body: `${user.username || user.firstName} mentioned you in a comment`
+            }, user);
+        }
+        const parentOwnerId = (parentComment.createdBy as any)?._id?.toString() || parentComment.createdBy?.toString();
+        if (parentOwnerId && parentOwnerId !== user._id.toString() && !mentionRecipientIds.includes(parentOwnerId)) {
+            await notificationAppService.createNotification({
+                recipient_id: parentOwnerId,
+                type: NotificationTypeEnum.COMMENT,
+                target_id: comment._id.toString(),
+                title: "New Reply",
+                body: `${user.username || user.firstName} replied to your comment`
+            }, user);
+        }
+
+        return comment;
+    }
+
+
+
+    async updateComment(
+        { commentId }: UpdateCommentDto["params"],
+        { content, mentions = [], removeMentions = [], removeAttachments = [] }: UpdateCommentDto["body"],
+        user: HUser,
+        files: IFile[] = []
+    ): Promise<IComment> {
+        const comment = await this.commentRepository.findById({ id: toObjectId(commentId) });
+        if (!comment) {
+            throw new NotfoundException("Comment not found");
+        }
+        const commentOwnerId = (comment.createdBy as any)?._id?.toString() || comment.createdBy?.toString();
+        if (commentOwnerId !== user._id.toString()) {
+            throw new ForbiddenException("Only the comment owner can update their comment");
+        }
+        if (mentions?.length && (await this.userRepository.find({ filter: { _id: { $in: mentions } } })).length !== mentions.length) {
+            throw new NotfoundException("Some of mentioned account not exist");
+        }
+        removeAttachments = removeAttachments.filter(ele => comment.attachments?.includes(ele));
+        const commentAttachmentsLength = (comment.attachments?.length || 0) + files.length - removeAttachments.length;
+        if (commentAttachmentsLength > 3) {
+            throw new BadRequestException("Comment cannot hold more than 3 files");
+        }
+        const commentContent = content ?? comment.content;
+        if (!commentContent?.length && commentAttachmentsLength < 1) {
+            throw new BadRequestException("Comment cannot be empty");
+        }
+        const post = await this.postService.getSinglePost({ postId: comment.postId.toString() });
+        let newAttachments: string[] = [];
+        if (files.length) {
+            newAttachments = await this.cloudService.uploadAssets({
+                files,
+                path: `Post/${post.folderId}/Comments/${comment.assetsId}`,
+            });
+        }
+        const updatedComment = await this.commentRepository.findOneAndUpdate({
+            filter: { _id: comment._id, createdBy: user._id },
+            update: [
+                {
+                    $set: {
+                        content: commentContent,
+                        mentions: {
+                            $setUnion: [
+                                {
+                                    $setDifference: [
+                                        "$mentions",
+                                        removeMentions.map(ele => toObjectId(ele))
+                                    ]
+                                },
+                                mentions.map(ele => toObjectId(ele))
+                            ]
+                        },
+                        attachments: {
+                            $setUnion: [
+                                {
+                                    $setDifference: [
+                                        "$attachments",
+                                        removeAttachments
+                                    ]
+                                },
+                                newAttachments
+                            ]
+                        }
+                    }
+                }
+            ]
+        });
+        if (!updatedComment) {
+            if (newAttachments?.length) {
+                await this.cloudService.deleteAssets({ Keys: newAttachments });
+            }
+            throw new NotfoundException("Comment not found");
+        }
+        if (removeAttachments?.length) {
+            await this.cloudService.deleteAssets({ Keys: removeAttachments });
+        }
+
+        // Notify newly mentioned users
+        const oldMentionsSet = new Set(((comment.mentions as any[]) || []).map(m => (m?._id || m).toString()));
+        const newMentionIds = Array.from(new Set(mentions.map((m: any) => m.toString())))
+            .filter(id => !oldMentionsSet.has(id) && id !== user._id.toString());
+        if (newMentionIds.length) {
+            await notificationAppService.createNotification({
+                recipient_ids: newMentionIds,
+                type: NotificationTypeEnum.COMMENT,
+                target_id: updatedComment._id.toString(),
+                title: "New Mention",
+                body: `${user.username || user.firstName} mentioned you in a comment`,
+            }, user);
+        }
+
+        return updatedComment;
+    }
+
+
+    async deleteComment({ commentId }: { commentId: string }, user: HUser): Promise<{ message: string }> {
+        const comment = await this.commentRepository.findById({ id: toObjectId(commentId) });
+        if (!comment) {
+            throw new NotfoundException("Comment not found");
+        }
+        const post = await this.postService.getSinglePost({ postId: comment.postId.toString() });
+        const isCommentOwner = (comment.createdBy as any)?._id?.toString() === user._id.toString() || comment.createdBy?.toString() === user._id.toString();
+        const isPostOwner = (post.createBy as any)?._id?.toString() === user._id.toString() || post.createBy?.toString() === user._id.toString() || (post as any).createdBy?.toString() === user._id.toString();
+        if (!isCommentOwner && !isPostOwner) {
+            throw new ForbiddenException("You are not authorized to delete this comment");
+        }
+
+        // Cascade delete: find all replies recursively
+        let allCommentsToDelete: HydratedDocument<IComment>[] = [comment as HydratedDocument<IComment>];
+        let currentParentIds = [comment._id];
+        while (currentParentIds.length > 0) {
+            const replies = await this.commentRepository.find({
+                filter: { commentId: { $in: currentParentIds } }
+            });
+            if (!replies.length) break;
+            allCommentsToDelete.push(...replies);
+            currentParentIds = replies.map(r => r._id);
+        }
+
+        const allIds = allCommentsToDelete.map(c => c._id);
+        const allKeys = allCommentsToDelete.flatMap(c => c.attachments || []);
+
+        // Delete from MongoDB
+        await this.commentRepository.deleteMany({ filter: { _id: { $in: allIds } } });
+
+        // Delete cloud attachments
+        if (allKeys.length) {
+            await this.cloudService.deleteAssets({ Keys: allKeys });
+        }
+        for (const c of allCommentsToDelete) {
+            if (c.assetsId) {
+                await this.cloudService.deleteFolderByPrefix({
+                    Prefix: `Post/${post.folderId}/Comments/${c.assetsId}`
+                });
             }
         }
 
-        await this.commentRepository.deleteOne({
-            filter: { _id: comment._id },
+        // Delete related notifications
+        await this.notificationRepository.deleteMany({
+            filter: { target_id: { $in: allIds } }
         });
-        return;
+
+        return { message: "Comment and replies deleted successfully" };
     }
+
+
+    async react(user: HUser, { commentId }: ReactDto["params"], { emoji }: ReactDto["body"]): Promise<IComment> {
+        const Comment = await this.commentRepository.findOneAndUpdate({
+            filter: {
+                _id: commentId,
+                ...this.postService.getPrivacy(user)
+            },
+            update: [
+                {
+                    $set: {
+                        reactions: {
+                            $let: {
+                                vars: {
+                                    userReactions: {
+                                        $filter: {
+                                            input: "$reactions",
+                                            as: "item",
+                                            cond: {
+                                                $eq: ["$$item.createdBy", user._id]
+                                            }
+                                        }
+                                    }
+                                },
+
+                                in: {
+                                    //check if already exist
+                                    $cond: [
+                                        { $gt: [{ $size: "$$userReactions" }, 0] },
+                                        //if exist 
+                                        {
+                                            $cond: [
+                                                {
+                                                    $eq: [
+                                                        { $first: "$$userReactions.emoji" },
+                                                        emoji
+                                                    ]
+                                                },
+
+                                                //if same reaction remove 
+                                                {
+                                                    $filter: {
+                                                        input: "$reactions",
+                                                        as: "item",
+                                                        cond: { $ne: ["$$item.createdBy", user._id] } //mafish $ 3shan da condition mobashr
+                                                    }
+                                                },
+
+                                                //else change reaction
+                                                {
+                                                    $map: {
+                                                        input: "$reactions",
+                                                        as: "item",
+                                                        in: {
+                                                            $cond: [
+                                                                {
+                                                                    $eq: ["$$item.createdBy", user._id],
+                                                                },
+                                                                {
+                                                                    $mergeObjects: [
+
+                                                                        "$$item",
+                                                                        {
+                                                                            emoji,
+                                                                            updatedAt: "$$NOW"
+                                                                        }
+
+                                                                    ],
+                                                                },
+                                                                "$$item"
+                                                            ]
+                                                        }
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        //else not
+                                        {
+                                            $concatArrays: [
+                                                "$reactions",
+                                                [{
+                                                    createdBy: user._id,
+                                                    emoji,
+                                                    createdAt: "$$NOW",
+                                                    updatedAt: "$$NOW"
+                                                }]
+                                            ]
+                                        }
+                                    ],
+                                }
+                            }
+                        }
+                    }
+                }
+            ]
+        })
+
+        if (!Comment) {
+            throw new NotfoundException("Fail to find this Comment")
+        }
+        return Comment.toJSON()
+    }
+
+
 }
 
 export const commentService = new CommentService();
+
+
+
+

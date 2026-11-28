@@ -1,27 +1,36 @@
-import mongoose from "mongoose";
+
+import mongoose, { HydratedDocument } from "mongoose";
 import { IComment } from "../../common/interface";
+import { reactionSchema } from "./post.model";
+
 
 const commentSchema = new mongoose.Schema<IComment>({
-    content: {
-        type: String,
-        required: true,
-        trim: true,
-    },
+    
+    commentId: { type: mongoose.Types.ObjectId, ref: "Comment", alias: "parentId" },
+    postId: { type: mongoose.Types.ObjectId, ref: "Post", required: true },
+    assetsId: { type: String },
+    createdBy: { type: mongoose.Types.ObjectId, ref: "User", required: true },
+    mentions: [{ type: mongoose.Types.ObjectId, ref: "User" }],
     attachments: [String],
-    postId: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: "Post",
-        required: true,
-    },
-    userId: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: "User",
-        required: true,
-    },
+    content: { type: String, min: 5, max: 50000, required: function (this) { return !this.attachments?.length } },
+    reactions: [reactionSchema],
+
 }, {
     timestamps: true,
-    strict: true,
     strictQuery: true,
-});
+    autoIndex: true,
+    toObject: { virtuals: true },
+    toJSON: { virtuals: true },
+})
 
-export const CommentModel = mongoose.models.Comment || mongoose.model<IComment>("Comment", commentSchema);
+
+//3shan alpost y3rf men alcomments bta3to 
+commentSchema.virtual("replies",{
+  localField:"_id",
+  foreignField:"commentId",
+  ref:"Comment",
+  justOne:true //leh 3shan y3rd awl comment bs 7b yshof alba2i yob2a FE see more 
+})
+
+export const CommentModel = mongoose.models.Comment || mongoose.model<IComment>("Comment", commentSchema)
+export type HComment = HydratedDocument<IComment>

@@ -63,16 +63,17 @@ export class NotificationService {
         return createdDocs;
     }
 
-    async getReceivedNotifications(user: HUser,query: GetNotificationsDto): Promise<IPaginate<HydratedDocument<INotification>>> {
+    async getReceivedNotifications(user: HUser,query: GetNotificationsDto): Promise<IPaginate<HydratedDocument<INotification>> & { unreadCount?: number }> {
         const page = query.page ?? 1;
         const limit = query.limit ?? 10;
         const filter: QueryFilter<INotification> = {
             recipient_id: user._id,
         };
-        if (query.is_read !== undefined) {
-            filter.is_read = query.is_read === "true";
+        const readFilter = query.is_read !== undefined ? query.is_read : (query as any).is_seen;
+        if (readFilter !== undefined) {
+            filter.is_read = readFilter === "true";
         }
-        return await this.notificationRepository.paginate({
+        const result = await this.notificationRepository.paginate({
             filter,
             page,
             limit,
@@ -84,6 +85,16 @@ export class NotificationService {
                 ],
             },
         });
+        const unreadCount = await this.notificationRepository.countDocuments({
+            filter: {
+                recipient_id: user._id,
+                is_read: false,
+            },
+        });
+        return {
+            ...result,
+            unreadCount,
+        };
     }
 
     async getSentNotifications(user: HUser,query: GetNotificationsDto): Promise<IPaginate<HydratedDocument<INotification>>> {
