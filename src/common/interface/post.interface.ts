@@ -12,7 +12,6 @@ export interface IReaction {
 
 export interface IPost {
     folderId: number;
-    createBy: mongoose.Types.ObjectId | IUser;
     createdBy?: mongoose.Types.ObjectId | IUser;
     content: string;
     attachments: string[];
@@ -21,6 +20,7 @@ export interface IPost {
     allowShare: boolean;
     reactions: IReaction[];
     privacy: PrivacyEnum;
+    deleted_at?: Date | null;
     createdAt?: Date;
     updatedAt?: Date;
 }

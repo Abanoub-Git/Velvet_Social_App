@@ -14,25 +14,19 @@ const router = Router({ caseSensitive: true, strict: true });
 
 router.get("/", authentication(), responseFormatter(
     async (req: Request, res: Response, next: NextFunction) => {
-        return { data: req.user };
+        const data = await userService.getUserProfile({
+            userId: req.user._id.toString()
+        });
+        return { data };
     }
 ));
 
 
-//UPLOAD WITH PRE-SIGNED & LAMBDA
-// router.patch("/profile-image",authentication(),
-//     responseFormatter(
-//         async (req: Request, res: Response, next: NextFunction): Promise<IResponse<string>> => {
-//             const url = await userService.profileImage(req.body, req.user);
-//             return { data: url };
-//         }
-//     )
-// );
+
+
 
 
 // UPLOAD NORMAL AWS 
-
-
 router.patch("/profile-image",authentication(),
     uploadMiddleware({
         multerMiddleware: localFileUpload({}).single("attachment"),

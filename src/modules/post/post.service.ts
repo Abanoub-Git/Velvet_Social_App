@@ -26,17 +26,6 @@ export class PostService {
     }
 
 
-    async getPost(postId: string, user: HUser):Promise<HPost> {
-        const post = await this.postRepository.findOne({
-            filter: { _id: postId, ...this.getPrivacy(user) }
-        })
-        if (!post) {
-            throw new NotfoundException("Invalid post")
-        }
-        return post
-    }
-
-
     //3shan hnst5dmha f aktr mn 7ta (posts visiblity - likes)
     getPrivacy(user:HUser){
         return {
@@ -50,10 +39,15 @@ export class PostService {
 
 
     async list(user: HUser, { limit, page, search }: ListDto["query"]): Promise<IPaginate<IPost>> {
+        const filter: any = {
+            ...this.getPrivacy(user)
+        };
+        if (search?.trim()) {
+            const escapedSearch = search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            filter.content = new RegExp(escapedSearch, "i");
+        }
         return await this.postRepository.paginate({
-            filter: {
-                ...this.getPrivacy(user)
-            },
+            filter,
             //kda ali hyzhr comment wa7da b reply w alreply 3leha reply
             options:{
                 populate:[{
@@ -68,14 +62,38 @@ export class PostService {
     }
 
 
-    async getSinglePost({ postId }: { postId: string }): Promise<HydratedDocument<IPost>> {
-        const post = await this.postRepository.findById({
-            id: toObjectId(postId),
+    //bnst5dmha f alcomments 3shan ngeb alcomments bta3 post kza mkrrnha bs 3shan msh m7tagen populate ali t7t 
+    async getPost(postId: string, user: HUser):Promise<HPost> {
+        const post = await this.postRepository.findOne({
+            filter: { _id: postId, ...this.getPrivacy(user) }
+        })
+        if (!post) {
+            throw new NotfoundException("Invalid post")
+        }
+        return post
+    }
+
+
+   //get post 3shan n3rdo w n3rd meen ali 3amlo w alklam da
+   async getOnePost({postId, user}: {postId: string; user: HUser;}): Promise<IPost> {
+        const post = await this.postRepository.findOne({
+            filter: {
+                _id: postId,
+                ...this.getPrivacy(user)
+            },
+            options: {
+                populate: [
+                    { path: "createdBy",populate:[{path:"friends"}] },
+                    { path: "mentions" },
+                    { path: "sharedBy" },
+                    { path: "reactions.createdBy" }
+                ]
+            }
         });
         if (!post) {
-            throw new NotfoundException("Post not found");
+            throw new NotfoundException("Invalid post");
         }
-        return post;
+        return post.toJSON();
     }
 
 
@@ -92,7 +110,7 @@ export class PostService {
             });
         }
         const post = await this.postRepository.createOne({
-            data: {folderId,content,attachments,allowShare,createBy: user._id,privacy,mentions,},
+            data: {folderId,content,attachments,allowShare,createdBy: user._id,privacy,mentions,},
         });
         if (mentions?.length) {
             const recipientIds = Array.from(new Set(mentions.map((m: any) => m.toString())))
@@ -200,37 +218,36 @@ export class PostService {
         if (!post) {
             throw new NotfoundException("Post not found");
         }
-        const isPostOwner = (post.createBy as any)?._id?.toString() === user._id.toString() || post.createBy?.toString() === user._id.toString() || (post as any).createdBy?.toString() === user._id.toString();
+        const isPostOwner = (post.createdBy as any)?._id?.toString() === user._id.toString() || post.createdBy?.toString() === user._id.toString() || (post as any).createdBy?.toString() === user._id.toString();
         if (!isPostOwner) {
             throw new ForbiddenException("Only the post owner can delete their post");
         }
 
-        // Find all comments belonging to this post
+        // Find all active comments belonging to this post
         const comments = await this.commentRepository.find({ filter: { postId: post._id } });
         const commentIds = comments.map(c => c._id);
-        const commentKeys = comments.flatMap(c => c.attachments || []);
-        const postKeys = post.attachments || [];
-        const allKeys = [...postKeys, ...commentKeys];
+        const now = new Date();
 
-        // Delete post and comments from DB
-        await this.postRepository.deleteOne({ filter: { _id: post._id } });
+        // Soft-delete post and associated comments/replies in DB
+        await this.postRepository.updateOne({
+            filter: { _id: post._id, deleted_at: null },
+            update: { $set: { deleted_at: now } }
+        });
         if (commentIds.length) {
-            await this.commentRepository.deleteMany({ filter: { _id: { $in: commentIds } } });
+            await this.commentRepository.updateMany({
+                filter: { _id: { $in: commentIds }, deleted_at: null },
+                update: { $set: { deleted_at: now } }
+            });
         }
 
-        // Delete all cloud storage files under this post folder
-        if (allKeys.length) {
-            await this.cloudService.deleteAssets({ Keys: allKeys });
-        }
-        await this.cloudService.deleteFolderByPrefix({ Prefix: `Post/${post.folderId}` });
-
-        // Delete notifications related to post and its comments
+        // Soft-delete notifications related to post and its comments
         const targetIdsToDelete = [post._id, ...commentIds];
-        await this.notificationRepository.deleteMany({
-            filter: { target_id: { $in: targetIdsToDelete } }
+        await this.notificationRepository.updateMany({
+            filter: { target_id: { $in: targetIdsToDelete }, deleted_at: null },
+            update: { $set: { deleted_at: now } }
         });
 
-        return { message: "Post and associated data deleted successfully" };
+        return { message: "Post and associated data soft-deleted successfully" };
     }
 
 

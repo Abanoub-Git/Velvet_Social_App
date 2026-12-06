@@ -53,10 +53,10 @@ router.get("/", authentication(),
 )
 
 
-router.get("/:commentId", validation(validators.getSingleComment),
+router.get("/:commentId", authentication(), validation(validators.getSingleComment),
   responseFormatter(
     async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IComment>> => {
-      const data = await commentService.getSingleComment(req.validate.params);
+      const data = await commentService.getSingleComment({ ...req.validate.params, user: req.user });
       return { data, status: 200 };
     }
   )

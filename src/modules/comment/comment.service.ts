@@ -60,7 +60,7 @@ export class CommentService {
     }
 
 
-    async getSingleComment({ commentId, CommentId }: { commentId?: string; CommentId?: string }): Promise<HydratedDocument<IComment>> {
+    async getSingleComment({ commentId, CommentId, user }: { commentId?: string; CommentId?: string; user: HUser }): Promise<HydratedDocument<IComment>> {
         const targetId = commentId || CommentId;
         if (!targetId) {
             throw new NotfoundException("Comment not found");
@@ -83,6 +83,7 @@ export class CommentService {
         if (!comment) {
             throw new NotfoundException("Comment not found");
         }
+        await this.postService.getPost(comment.postId.toString(), user);
         return comment;
     }
 
@@ -123,7 +124,7 @@ export class CommentService {
                 body: `${user.username || user.firstName} mentioned you in a comment`
             }, user);
         }
-        const postOwnerId = (post.createBy?.toString() || (post as any).createdBy?.toString());
+        const postOwnerId = (post.createdBy?.toString() || (post as any).createdBy?.toString());
         if (postOwnerId && postOwnerId !== user._id.toString() && !mentionRecipientIds.includes(postOwnerId)) {
             await notificationAppService.createNotification({
                 recipient_id: postOwnerId,
@@ -151,6 +152,10 @@ export class CommentService {
         });
         if (!parentComment?.postId) {
             throw new NotfoundException("Fail to find matching comment");
+        }
+        const parentPostId = (parentComment.postId as any)?._id?.toString() || parentComment.postId.toString();
+        if (parentPostId !== postId) {
+            throw new BadRequestException("Parent comment does not belong to the specified post");
         }
         const post = await this.postService.getPost(postId, user);
         let assetsId = createOtp();
@@ -225,7 +230,7 @@ export class CommentService {
         if (!commentContent?.length && commentAttachmentsLength < 1) {
             throw new BadRequestException("Comment cannot be empty");
         }
-        const post = await this.postService.getSinglePost({ postId: comment.postId.toString() });
+        const post = await this.postService.getOnePost({ postId: comment.postId.toString(),user });
         let newAttachments: string[] = [];
         if (files.length) {
             newAttachments = await this.cloudService.uploadAssets({
@@ -298,49 +303,46 @@ export class CommentService {
         if (!comment) {
             throw new NotfoundException("Comment not found");
         }
-        const post = await this.postService.getSinglePost({ postId: comment.postId.toString() });
+        const post = await this.postService.getOnePost({ postId: comment.postId.toString() ,user});
         const isCommentOwner = (comment.createdBy as any)?._id?.toString() === user._id.toString() || comment.createdBy?.toString() === user._id.toString();
-        const isPostOwner = (post.createBy as any)?._id?.toString() === user._id.toString() || post.createBy?.toString() === user._id.toString() || (post as any).createdBy?.toString() === user._id.toString();
+        const isPostOwner = (post.createdBy as any)?._id?.toString() === user._id.toString() || post.createdBy?.toString() === user._id.toString() || (post as any).createdBy?.toString() === user._id.toString();
         if (!isCommentOwner && !isPostOwner) {
             throw new ForbiddenException("You are not authorized to delete this comment");
         }
 
-        // Cascade delete: find all replies recursively
+        // Cascade soft-delete: find all active replies recursively
+        const visited = new Set<string>([comment._id.toString()]);
         let allCommentsToDelete: HydratedDocument<IComment>[] = [comment as HydratedDocument<IComment>];
         let currentParentIds = [comment._id];
         while (currentParentIds.length > 0) {
             const replies = await this.commentRepository.find({
                 filter: { commentId: { $in: currentParentIds } }
             });
-            if (!replies.length) break;
-            allCommentsToDelete.push(...replies);
-            currentParentIds = replies.map(r => r._id);
+            const unseenReplies = replies.filter(r => !visited.has(r._id.toString()));
+            if (!unseenReplies.length) break;
+            for (const r of unseenReplies) {
+                visited.add(r._id.toString());
+            }
+            allCommentsToDelete.push(...unseenReplies);
+            currentParentIds = unseenReplies.map(r => r._id);
         }
 
         const allIds = allCommentsToDelete.map(c => c._id);
-        const allKeys = allCommentsToDelete.flatMap(c => c.attachments || []);
+        const now = new Date();
 
-        // Delete from MongoDB
-        await this.commentRepository.deleteMany({ filter: { _id: { $in: allIds } } });
-
-        // Delete cloud attachments
-        if (allKeys.length) {
-            await this.cloudService.deleteAssets({ Keys: allKeys });
-        }
-        for (const c of allCommentsToDelete) {
-            if (c.assetsId) {
-                await this.cloudService.deleteFolderByPrefix({
-                    Prefix: `Post/${post.folderId}/Comments/${c.assetsId}`
-                });
-            }
-        }
-
-        // Delete related notifications
-        await this.notificationRepository.deleteMany({
-            filter: { target_id: { $in: allIds } }
+        // Soft-delete comments and replies in MongoDB
+        await this.commentRepository.updateMany({
+            filter: { _id: { $in: allIds }, deleted_at: null },
+            update: { $set: { deleted_at: now } }
         });
 
-        return { message: "Comment and replies deleted successfully" };
+        // Soft-delete related notifications
+        await this.notificationRepository.updateMany({
+            filter: { target_id: { $in: allIds }, deleted_at: null },
+            update: { $set: { deleted_at: now } }
+        });
+
+        return { message: "Comment and replies soft-deleted successfully" };
     }
 
 

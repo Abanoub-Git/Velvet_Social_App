@@ -40,17 +40,21 @@ const postSchema = new mongoose.Schema<IPost>(
         return !this.attachments?.length;
       },
     },
-    createBy: {
+    createdBy: {
       type: mongoose.Types.ObjectId,
       ref: "User",
       required: true,
-      alias: "createdBy",
     },
     reactions: [reactionSchema],
     privacy: {
       type: Number,
       enum: PrivacyEnum,
       default: PrivacyEnum.PUBLIC,
+    },
+    deleted_at: {
+      type: Date,
+      default: null,
+      index: true,
     },
   },
   {
@@ -67,9 +71,32 @@ postSchema.virtual("comments",{
   localField:"_id",
   foreignField:"postId",
   ref:"Comment",
-  justOne:true //leh 3shan y3rd awl comment bs 7b yshof alba2i yob2a FE see more 
 })
 
+const softDeleteFilterOps = ["find", "findOne", "countDocuments", "findOneAndUpdate", "updateOne", "updateMany"] as const;
+for (const op of softDeleteFilterOps) {
+  postSchema.pre(op, function () {
+    if ((this.getOptions() as any)?.includeDeleted) return;
+    const filter = this.getFilter();
+    if (filter.deleted_at === undefined) {
+      this.where({ deleted_at: null });
+    }
+  });
+}
+
+postSchema.pre("aggregate", function () {
+  if ((this.options as any)?.includeDeleted) return;
+  const pipeline = this.pipeline();
+  const firstStage = pipeline[0] as Record<string, any> | undefined;
+  if (firstStage?.$match && firstStage.$match.deleted_at !== undefined) {
+    return;
+  }
+  if (firstStage?.$geoNear) {
+    pipeline.splice(1, 0, { $match: { deleted_at: null } });
+  } else {
+    pipeline.unshift({ $match: { deleted_at: null } });
+  }
+});
 
 export const PostModel = mongoose.models.Post || mongoose.model<IPost>("Post",postSchema)
 export type HPost = HydratedDocument<IPost>

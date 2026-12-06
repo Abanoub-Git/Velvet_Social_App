@@ -1,7 +1,8 @@
 import mongoose, { HydratedDocument, QueryFilter } from "mongoose";
 import { ForbiddenException, NotfoundException } from "../../common/exception";
 import { INotification, IPaginate } from "../../common/interface";
-import { NotificationRepository, UserRepository } from "../../common/repository";
+import { NotificationTypeEnum } from "../../common/enum";
+import { CommentRepository, NotificationRepository, PostRepository, UserRepository } from "../../common/repository";
 import { notificationService, NotificationService as FirebaseNotificationService } from "../../common/service";
 import { toObjectId } from "../../common/utils";
 import { HNotification, HUser } from "../../DB/model";
@@ -11,18 +12,45 @@ import { INotificationCountResponse, IUnreadCountResponse } from "./entities/not
 export class NotificationService {
     private readonly notificationRepository: NotificationRepository;
     private readonly userRepository: UserRepository;
+    private readonly postRepository: PostRepository;
+    private readonly commentRepository: CommentRepository;
     private readonly pushService: FirebaseNotificationService;
     constructor() {
         this.notificationRepository = new NotificationRepository();
         this.userRepository = new UserRepository();
+        this.postRepository = new PostRepository();
+        this.commentRepository = new CommentRepository();
         this.pushService = notificationService;
     }
 
     async createNotification(body: CreateNotificationDto, sender: HUser): Promise<HydratedDocument<INotification>[]> {
+        if (body.target_id) {
+            const targetObjId = toObjectId(body.target_id);
+            if (body.type === NotificationTypeEnum.POST) {
+                const post = await this.postRepository.findById({ id: targetObjId });
+                if (!post) {
+                    throw new NotfoundException("Target post not found");
+                }
+            } else if (body.type === NotificationTypeEnum.COMMENT) {
+                const comment = await this.commentRepository.findById({ id: targetObjId });
+                if (!comment) {
+                    throw new NotfoundException("Target comment not found");
+                }
+                const post = await this.postRepository.findById({ id: toObjectId(comment.postId.toString()) });
+                if (!post) {
+                    throw new NotfoundException("Target post not found");
+                }
+            }
+        }
         const rawRecipientIds = body.recipient_ids ?? (body.recipient_id ? [body.recipient_id] : []);
-        const recipientIds = Array.from(new Set(rawRecipientIds.filter(Boolean)));
-        if (!recipientIds.length) {
+        const uniqueRecipientIds = Array.from(new Set(rawRecipientIds.filter(Boolean)));
+        if (!uniqueRecipientIds.length) {
             throw new NotfoundException("No recipients provided");
+        }
+        const senderIdStr = sender._id.toString();
+        const recipientIds = uniqueRecipientIds.filter((id) => id.toString() !== senderIdStr);
+        if (!recipientIds.length) {
+            return [];
         }
         const createdDocs: HydratedDocument<INotification>[] = [];
         for (const recipientId of recipientIds) {
@@ -206,22 +234,28 @@ export class NotificationService {
             throw new NotfoundException("Notification not found");
         }
         const isRecipient = notification.recipient_id.toString() === user._id.toString();
-        const isSender = notification.sender_id.toString() === user._id.toString();
-        if (!isRecipient && !isSender) {
+        if (!isRecipient) {
             throw new ForbiddenException("You are not authorized to delete this notification");
         }
-        await this.notificationRepository.deleteOne({
-            filter: { _id: notification._id },
+        await this.notificationRepository.updateOne({
+            filter: { _id: notification._id, deleted_at: null },
+            update: { $set: { deleted_at: new Date() } },
         });
         return { message: "Notification deleted successfully" };
     }
 
     async deleteAllNotifications( user: HUser,role: "recipient" | "sender" = "recipient"): Promise<{ message: string; deletedCount: number }> {
-        const filter: QueryFilter<INotification> = role === "sender" ? { sender_id: user._id } : { recipient_id: user._id };
-        const result = await this.notificationRepository.deleteMany({ filter });
+        if (role === "sender") {
+            throw new ForbiddenException("You are not authorized to delete notifications from another user's inbox");
+        }
+        const filter: QueryFilter<INotification> = { recipient_id: user._id, deleted_at: null };
+        const result = await this.notificationRepository.updateMany({
+            filter,
+            update: { $set: { deleted_at: new Date() } },
+        });
         return {
             message: `All ${role} notifications deleted successfully`,
-            deletedCount: result.deletedCount,
+            deletedCount: result.modifiedCount,
         };
     }
 }

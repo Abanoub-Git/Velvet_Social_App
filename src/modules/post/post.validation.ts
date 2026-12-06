@@ -3,6 +3,15 @@ import { generalValidationFields } from "../../common/utils";
 import { LanguageEnum, PrivacyEnum, ReactionEnum } from "../../common/enum";
 
 
+//Validation of GQL on get post api
+export const getPost = (lang: LanguageEnum) => {
+    return z.strictObject({
+        postId: generalValidationFields.id(lang)
+    });
+};
+
+
+
 export const createPost = (lang: LanguageEnum) => {
   return z.object({
     body: z.strictObject({
@@ -72,6 +81,7 @@ export const react = (lang: LanguageEnum) => {
     }),
   });
 };
+
 
 
 

@@ -1,6 +1,6 @@
 import mongoose, { HydratedDocument } from "mongoose"
 import { FriendRequestEnum, LogoutEnum } from "../../common/enum"
-import { BadRequestException, ConflictException, NotfoundException } from "../../common/exception"
+import { ConflictException, NotfoundException } from "../../common/exception"
 import { FriendRequestRepository, UserRepository} from "../../common/repository"
 import { cacheService, CacheService, JwtPayloadType, tokenService, TokenService,CloudService ,cloudService, notificationService, NotificationService} from "../../common/service"
 import { ACCESS_TOKEN_EXPIRES_IN } from "../../config"
@@ -27,19 +27,24 @@ export class UserService {
     }
 
 
-    //UPLOAD WITH PRE-SIGNED & LAMBDA
-    // async profileImage({ContentType,Originalname}:{ContentType:string,Originalname:string}, user: HUser): Promise<string> {
-    //     const oldImage = user.image
-    //     const { Key , url } = await this.cloudService.createPreSignedUploadAssetLink({Originalname,ContentType,path: `User/${user._id.toString()}/profile`});       
-    //     return url
-    // }
+
+    async getUserProfile({ userId }: { userId: string }) {
+        const user = await this.userRepository.findById({ id: toObjectId(userId) });
+        if (!user) {
+            throw new NotfoundException("User not found");
+        }
+        await user.populate("friends");
+        return user;
+    }
+
+
+
+
+    
 
 
 
     // UPLOAD NORMAL AWS 
-    
-    
-    
     async profileImage(file: IFile, user: HUser): Promise<IUser> {
         const oldImage = user.image
         const { Key } = await this.cloudService.uploadLargeAsset({file,path: `User/${user._id.toString()}/profile`});

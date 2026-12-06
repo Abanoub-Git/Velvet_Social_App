@@ -37,10 +37,10 @@ router.get("/",authentication(),
 )
 
 
-router.get("/:postId",validation(validators.getSinglePost),
+router.get("/:postId",authentication(),validation(validators.getSinglePost),
     responseFormatter(
         async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IPost>> => {
-            const data = await postService.getSinglePost(req.validate.params);
+            const data = await postService.getOnePost({ ...req.validate.params, user: req.user });
             return { data, status: 200 };
         }
     )

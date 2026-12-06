@@ -6,8 +6,11 @@ import { RoleEnum } from "../common/enum";
 
 
 
-export const bearerAuth = async ({req , tokenType = TokenTypeEnum.ACCESS}:{req:Request , tokenType:TokenTypeEnum}) => {
+export const bearerAuth = async ({req , tokenType = TokenTypeEnum.ACCESS}:{req:Request , tokenType?:TokenTypeEnum}) => {
     const credential = req.headers["authorization"];
+    if(!credential){
+        throw new UnauthorizedException()
+    }
     const { user, payload } = await tokenService.decodeToken({ authorization: credential as string , tokenType });
     req.user = user;
     req.payload = payload;

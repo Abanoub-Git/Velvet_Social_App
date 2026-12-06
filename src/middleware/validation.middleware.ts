@@ -1,12 +1,13 @@
 import { NextFunction, Request, Response } from "express";
 import { LanguageEnum } from "../common/enum";
-import { BadRequestException } from "../common/exception";
+import { BadRequestException, toGQLError } from "../common/exception";
 import { ZodType } from "zod";
 
 
-type ValidationSchemaType = (lang:LanguageEnum) => ZodType
-export const validation = (schema:ValidationSchemaType) => {
-    return (req:Request, res:Response, next:NextFunction):void => {
+type ValidationSchemaType = (lang: LanguageEnum) => ZodType
+
+export const validation = (schema: ValidationSchemaType) => {
+    return (req: Request, res: Response, next: NextFunction): void => {
         const lang = Number(req.headers['lang']) || LanguageEnum.EN;
         const validationResult = schema(lang).safeParse({
             body: req.body,
@@ -21,4 +22,15 @@ export const validation = (schema:ValidationSchemaType) => {
         req.validate = validationResult.data
         next()
     }
+}
+
+
+
+export const GQLValidation = async <T>(schema: ValidationSchemaType, args: T, ctx: any): Promise<T> => {
+    const lang = Number(ctx.req.headers['accept-language']) || LanguageEnum.EN;
+    const validationResult = schema(lang).safeParse(args);
+    if (!validationResult.success) {
+        throw toGQLError(new BadRequestException("validation Error",validationResult.error.issues))
+    }
+    return validationResult.data as T;
 }
