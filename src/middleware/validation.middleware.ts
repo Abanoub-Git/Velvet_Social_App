@@ -2,6 +2,7 @@ import { NextFunction, Request, Response } from "express";
 import { LanguageEnum } from "../common/enum";
 import { BadRequestException, toGQLError } from "../common/exception";
 import { ZodType } from "zod";
+import { IAuthSocket } from "../common/interface";
 
 
 type ValidationSchemaType = (lang: LanguageEnum) => ZodType
@@ -33,4 +34,15 @@ export const GQLValidation = async <T>(schema: ValidationSchemaType, args: T, ct
         throw toGQLError(new BadRequestException("validation Error",validationResult.error.issues))
     }
     return validationResult.data as T;
+}
+
+
+
+export const SocketValidation = async <T>(schema: ValidationSchemaType, args: T, socket: IAuthSocket): Promise<T> => {
+    const lang = Number(socket.handshake.headers['accept-language']) || LanguageEnum.EN;
+    const validationResult = schema(lang).safeParse(args)
+    if (!validationResult.success) {
+        throw new BadRequestException("validation Error", validationResult.error.issues)
+    }
+    return validationResult.data as T
 }

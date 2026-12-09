@@ -10,9 +10,9 @@ export class ChatGateway {
     }
 
     registerEvents = (socket: IAuthSocket, io: Server) => {
-        socket.on("sendMessage", async (data) => {
-            await this.chatEvent.sendMessage(data, socket, io);
-        });
+        socket.on("sendMessage", async (data) => {await this.chatEvent.sendMessage(data, socket, io);});
+        socket.on("join_room", async (data) => {await this.chatEvent.join_room(data, socket, io);});
+        socket.on("sendGroupMessage", async (data) => {await this.chatEvent.sendGroupMessage(data, socket, io);});
     };
 }
 

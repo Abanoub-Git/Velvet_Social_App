@@ -1,57 +1,61 @@
 import mongoose, { HydratedDocument } from "mongoose"
-import { FriendRequestEnum, LogoutEnum } from "../../common/enum"
+import { ChatTypeEnum, FriendRequestEnum, LogoutEnum } from "../../common/enum"
 import { ConflictException, NotfoundException } from "../../common/exception"
-import { FriendRequestRepository, UserRepository} from "../../common/repository"
-import { cacheService, CacheService, JwtPayloadType, tokenService, TokenService,CloudService ,cloudService, notificationService, NotificationService} from "../../common/service"
+import { ChatRepository, FriendRequestRepository, UserRepository } from "../../common/repository"
+import { cacheService, CacheService, JwtPayloadType, tokenService, TokenService, CloudService, cloudService, notificationService, NotificationService } from "../../common/service"
 import { ACCESS_TOKEN_EXPIRES_IN } from "../../config"
 import { HUser } from "../../DB/model"
-import { IFriendRequest, IUser } from "../../common/interface"
+import { IChat, IFriendRequest, IUser } from "../../common/interface"
 import { IFile } from "../../common/types/multer.types.js"
 import { AcceptFriendRequestDto, SendFriendRequestDto, UnfollowUserDto } from "./dto/user.dto"
 import { toObjectId } from "../../common/utils"
 
 export class UserService {
-    private readonly tokenService:TokenService
-    private readonly userRepository:UserRepository
-    private readonly cacheService : CacheService
-    private readonly cloudService : CloudService
-    private readonly notificationService : NotificationService
-    private readonly friendRequestRepository : FriendRequestRepository
-    constructor(){
+    private readonly tokenService: TokenService
+    private readonly userRepository: UserRepository
+    private readonly cacheService: CacheService
+    private readonly cloudService: CloudService
+    private readonly chatRepository: ChatRepository
+    private readonly notificationService: NotificationService
+    private readonly friendRequestRepository: FriendRequestRepository
+    constructor() {
         this.tokenService = tokenService
-        this.userRepository=new UserRepository()
+        this.userRepository = new UserRepository()
         this.cacheService = cacheService
         this.cloudService = cloudService
+        this.chatRepository = new ChatRepository()
         this.notificationService = notificationService
         this.friendRequestRepository = new FriendRequestRepository()
     }
 
 
 
-    async getUserProfile({ userId }: { userId: string }) {
+    async getUserProfile({ userId }: { userId: string }): Promise<{ user: IUser, groups: IChat[] }> {
         const user = await this.userRepository.findById({ id: toObjectId(userId) });
         if (!user) {
             throw new NotfoundException("User not found");
         }
-        await user.populate("friends");
-        return user;
+        const groups = await this.chatRepository.find({
+            filter: {
+                participants: { $elemMatch: { $eq: user._id } },
+                type: ChatTypeEnum.GROUP
+            }
+        });
+        await user.populate([{ path: "friends" }]);
+        return { user: user.toJSON(), groups }
     }
 
-
-
-
-    
 
 
 
     // UPLOAD NORMAL AWS 
     async profileImage(file: IFile, user: HUser): Promise<IUser> {
         const oldImage = user.image
-        const { Key } = await this.cloudService.uploadLargeAsset({file,path: `User/${user._id.toString()}/profile`});
+        const { Key } = await this.cloudService.uploadLargeAsset({ file, path: `User/${user._id.toString()}/profile` });
         user.image = Key as string;
         await user.save();
-        if(oldImage?.length){
-            await this.cloudService.deleteAsset({Key:oldImage})
+        if (oldImage?.length) {
+            await this.cloudService.deleteAsset({ Key: oldImage })
         }
         // await this.cloudService.deleteFolderByPrefix({Prefix:`User/${user._id.toString()}`}) //da byms7 m3 alrun 3latol
         return user.toJSON();
@@ -61,24 +65,24 @@ export class UserService {
 
     async profileCoverImages(files: IFile[], user: HUser): Promise<IUser> {
         const oldCover = user.coverImage || []
-        user.coverImage = await this.cloudService.uploadAssets({ files, path: `User/${user._id.toString()}/profile/cover`});
+        user.coverImage = await this.cloudService.uploadAssets({ files, path: `User/${user._id.toString()}/profile/cover` });
         await user.save();
-        if(oldCover?.length){
-            await this.cloudService.deleteAssets({Keys:oldCover})
+        if (oldCover?.length) {
+            await this.cloudService.deleteAssets({ Keys: oldCover })
         }
         return user.toJSON();
     }
 
 
 
-    async rotateToken(payload:JwtPayloadType, user:HUser, issuer:string, { FCM }:{FCM?:string} = {}){
+    async rotateToken(payload: JwtPayloadType, user: HUser, issuer: string, { FCM }: { FCM?: string } = {}) {
         const accessExpiresIn = (payload.iat + ACCESS_TOKEN_EXPIRES_IN) * 1000
         const currentTime = Date.now() + (30 * 60000)
         if (currentTime < accessExpiresIn) {
             throw new ConflictException("Sorry we cannot create new login credentials while current access token still within valid time range")
         }
-        const data = await this.tokenService.createLoginCredentials({user,issuer}) 
-        await this.tokenService.createRevokeToken({payload,user})
+        const data = await this.tokenService.createLoginCredentials({ user, issuer })
+        await this.tokenService.createRevokeToken({ payload, user })
         if (FCM) {
             await this.notificationService.removeFCM({ userId: payload.sub, FCM });
         }
@@ -86,7 +90,7 @@ export class UserService {
     }
 
 
-    async logout(payload:JwtPayloadType, user:HUser, { action = LogoutEnum.DEVICE, FCM }:{action?:LogoutEnum, FCM?:string} = {}){
+    async logout(payload: JwtPayloadType, user: HUser, { action = LogoutEnum.DEVICE, FCM }: { action?: LogoutEnum, FCM?: string } = {}) {
         switch (action) {
             case LogoutEnum.ALL:
                 user.changeCredentialsTime = new Date();
@@ -95,7 +99,7 @@ export class UserService {
                 await this.notificationService.removeFCMUser({ userId: payload.sub });
                 break;
             default:
-                await this.tokenService.createRevokeToken({ payload , user });
+                await this.tokenService.createRevokeToken({ payload, user });
                 if (FCM) {
                     await this.notificationService.removeFCM({ userId: payload.sub, FCM });
                 }
@@ -105,8 +109,8 @@ export class UserService {
     }
 
 
-    async sendFriendRequest({ receiverId, note }: SendFriendRequestDto,user: HUser): Promise<IFriendRequest> {
-        if(receiverId.toString() == user._id.toString()){
+    async sendFriendRequest({ receiverId, note }: SendFriendRequestDto, user: HUser): Promise<IFriendRequest> {
+        if (receiverId.toString() == user._id.toString()) {
             throw new ConflictException("You can not send friend request to yourself !!")
         }
         const receiver = await this.userRepository.findOne({
@@ -117,8 +121,8 @@ export class UserService {
         }
         const checkRequestDuplicate = await this.friendRequestRepository.findOne({
             filter: {
-            senderId: { $in: [user._id, receiverId] },
-            receiverId: { $in: [user._id, receiverId] }
+                senderId: { $in: [user._id, receiverId] },
+                receiverId: { $in: [user._id, receiverId] }
             }
         })
         if (checkRequestDuplicate) {
@@ -126,16 +130,16 @@ export class UserService {
         }
         const request = await this.friendRequestRepository.create({
             data: {
-            senderId: user._id,
-            receiverId: receiver._id,
-            note
+                senderId: user._id,
+                receiverId: receiver._id,
+                note
             }
         })
         return request.toJSON()
     }
 
-    
-    async acceptFriendRequest({ friendRequestId }: AcceptFriendRequestDto,user: HUser): Promise<IFriendRequest> {
+
+    async acceptFriendRequest({ friendRequestId }: AcceptFriendRequestDto, user: HUser): Promise<IFriendRequest> {
         const request = await this.friendRequestRepository.findOneAndUpdate({
             filter: {
                 _id: friendRequestId,
@@ -168,12 +172,12 @@ export class UserService {
     }
 
 
-    async cancelFriendRequest({ friendRequestId }: AcceptFriendRequestDto,user: HUser): Promise<IFriendRequest> {
+    async cancelFriendRequest({ friendRequestId }: AcceptFriendRequestDto, user: HUser): Promise<IFriendRequest> {
         const request = await this.friendRequestRepository.findOneAndDelete({
             filter: {
                 _id: friendRequestId,
                 status: FriendRequestEnum.PENDING,
-                $or:[{senderId: user._id},{receiverId: user._id}]
+                $or: [{ senderId: user._id }, { receiverId: user._id }]
             },
         })
         if (!request) {
@@ -240,10 +244,12 @@ export class UserService {
                 },
             ]
         };
-        const result = await this.userRepository.paginate({filter,page,limit,
+        const result = await this.userRepository.paginate({
+            filter, page, limit,
             options: {
                 select: "firstName lastName email image gender profileVisibility",
-            }});
+            }
+        });
         return result;
     }
 
@@ -254,7 +260,8 @@ export class UserService {
         const filter = {
             _id: { $nin: excludeIds },
         };
-        const result = await this.userRepository.paginate({filter,page,limit,
+        const result = await this.userRepository.paginate({
+            filter, page, limit,
             options: {
                 select: "firstName lastName email image gender profileVisibility",
             }

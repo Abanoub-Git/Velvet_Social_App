@@ -12,14 +12,15 @@ import { AcceptFriendRequestDto } from "./dto/user.dto";
 const router = Router({ caseSensitive: true, strict: true });
 
 
+
 router.get("/", authentication(), responseFormatter(
     async (req: Request, res: Response, next: NextFunction) => {
-        const data = await userService.getUserProfile({
+        const { user, groups } = await userService.getUserProfile({
             userId: req.user._id.toString()
         });
-        return { data };
+        return { data: { user, groups } };
     }
-));
+))
 
 
 

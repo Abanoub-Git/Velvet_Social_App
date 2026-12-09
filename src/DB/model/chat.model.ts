@@ -27,7 +27,7 @@ const ChatSchema = new mongoose.Schema<IChat>(
             type: String
         },
 
-        groupname: {
+        groupName: {
             type: String,
             required: function (this: IChat) {
                 return this.type === ChatTypeEnum.GROUP;

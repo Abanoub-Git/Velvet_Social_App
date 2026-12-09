@@ -9,6 +9,7 @@ import { HPost, HUser } from "../../DB/model";
 import { CreatePostDto, DeletePostDto, ListDto, ReactDto, UpdatePostDto } from "./dto/post.dto";
 import { NotificationTypeEnum, PrivacyEnum } from "../../common/enum";
 import { notificationAppService } from "../notification/notification.service";
+import { realtimeGateway, RealtimeGateway } from "../realtime";
 
 export class PostService {
     private readonly postRepository: PostRepository;
@@ -16,6 +17,8 @@ export class PostService {
     private readonly commentRepository: CommentRepository;
     private readonly notificationRepository: NotificationRepository;
     private readonly cloudService: CloudService;
+    private readonly realtimeGateway: RealtimeGateway;
+
 
     constructor() {
         this.userRepository = new UserRepository();
@@ -23,6 +26,7 @@ export class PostService {
         this.commentRepository = new CommentRepository();
         this.notificationRepository = new NotificationRepository();
         this.cloudService = cloudService;
+        this.realtimeGateway = realtimeGateway;
     }
 
 
@@ -345,14 +349,15 @@ export class PostService {
                 }
             ]
         })
-
         if (!post) {
             throw new NotfoundException("Fail to find this post")
         }
+        const recieversIds = await this.realtimeGateway.realtimeService.getSockets({userId:(post?.createdBy as HUser)._id})
+        if(recieversIds?.length){
+            this.realtimeGateway.getIo().to(recieversIds).emit("likePost",{postId,user,emoji})
+        }
         return post.toJSON()
     }
-
-
 }
 
 export const postService = new PostService();

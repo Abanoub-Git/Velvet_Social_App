@@ -7,21 +7,24 @@ import { userGateway } from "../user";
 import { chatGateway } from "../chat";
 
 export class RealtimeGateway {
-    private readonly tokenService: TokenService
-    private readonly realtimeService: RealtimeService
     private io!: Server;
+    private readonly tokenService: TokenService
+    public readonly realtimeService: RealtimeService
     constructor() {
         this.tokenService = tokenService
         this.realtimeService = realtimeService
     }
 
+    getIo(){
+        return this.io
+    }
 
     authentication = async (socket: IAuthSocket, next: Function) => {
         try {
             const authorization = socket.handshake.auth?.authorization ?? socket.handshake.headers?.authorization;
             if (!authorization) { throw new UnauthorizedException(); }
             socket.data = await this.tokenService.decodeToken({ authorization });
-            console.log({ userId: socket.data.user._id, SID: socket.id });
+            // console.log({ userId: socket.data.user._id, SID: socket.id });
             await this.realtimeService.addSocket({ userId: socket.data.user._id, socket: socket.id })
             next();
         } catch (error) {
@@ -30,7 +33,7 @@ export class RealtimeGateway {
     }
 
     disconnect = async (socket: IAuthSocket) => {
-        console.log({ disconnect: socket.id, userID: socket.data.user._id });
+        // console.log({ disconnect: socket.id, userID: socket.data.user._id });
         await this.realtimeService.removeSocket({ userId: socket.data.user._id, socket: socket.id })
         const connectedSockets = await this.realtimeService.getSockets({ userId: socket.data.user._id }) ?? []
         if (!connectedSockets?.length) {

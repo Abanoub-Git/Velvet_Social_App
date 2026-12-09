@@ -12,7 +12,7 @@ export class UserEvent {
 
     profile = async (data: any, socket: IAuthSocket, io: Server) => {
         try {
-            console.log({ data });
+            // console.log({ data });
             const user = await this.userService.getUserProfile({userId: socket.data.user._id.toString()})
             io.emit("profile", user);
         } catch (error) {

@@ -10,7 +10,7 @@ export interface IChat {
 
     //group
     groupImage?: string;
-    groupname?: string;
+    groupName?: string;
 
     createdAt?: Date;
     updatedAt?: Date;
